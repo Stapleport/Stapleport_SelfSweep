@@ -1,11 +1,6 @@
-// 到账监控（需 STATE KV；未绑定 KV 则调用方整体跳过——归集本身不依赖它）。
-// 口径与合约/前端一致：received = balance + paid_total，只增不减。
-// 归集会把 balance 转成 paid_total，received 不变 → 归集不会造成「二次到账」误报。
-// 首轮只落基线不通知（避免刚部署就把存量通道全报一遍）。
 import { NATIVE, orderToPath, receivedsByTokenPath } from './lib/imputations.js';
 import { callView } from './lib/tx.js';
 
-// 返回到账事件数组 [{chainId, channel, token, path, delta, received}]
 export async function monitorChain(env, cfg, chainId, chain) {
   const paths = cfg.orders.map(orderToPath);
   if (!paths.length) return [];

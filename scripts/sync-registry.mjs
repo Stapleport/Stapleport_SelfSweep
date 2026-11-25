@@ -1,29 +1,4 @@
 #!/usr/bin/env node
-// Sync registry.json from the canonical hardhat deployments (single source of truth:
-// Stapleport_hardhat/deployments/all.json), preserving this repo's own archive shape.
-// Absorbed into push-registry (2026-10-05): `npm run sync-registry` (no args) is what
-// HH/scripts/tool/push-registry.js invokes on the deploy tail (tier: dev — the archive
-// currently covers the 31337 sandbox chain only).
-//
-// Key mapping (all.json -> registry.json), kept explicit on purpose:
-//   contracts.<name>.abi          <- all[chainId][name].abi   (first archive chain that has it)
-//   chains.<chainId>.meta         <- { name, rpc: network.url, explorer: network.explorer ?? null }
-//   chains.<chainId>.<name>       <- all[chainId][name].address
-//
-// Shape-specific rules (the archive's specificity is the point — do not "collect-ify"):
-//   - Chain set = exactly the chains already in registry.json. A registry chain is a
-//     sweep-enabled chain (src/sweep.js resolveChain), so chains are NEVER auto-added;
-//     new all.json chains are only reported as a notice.
-//   - Contract keys per chain = exactly the keys already archived. Keys with no
-//     counterpart in all.json keep their previous value and are listed as notices
-//     for manual review (e.g. SwapFactory/SwapRouter/WETH9 on 31337).
-//   - Hard failure (before any write) if an archived chain is missing from all.json
-//     entirely — that means wrong source path or total drift, not a per-key gap.
-//
-// Usage:
-//   node scripts/sync-registry.mjs                 # sync from canonical all.json (idempotent)
-//   HARDHAT_ALL_JSON=/path/to/all.json node ...    # explicit source override (tests/rehearsal)
-//   node scripts/sync-registry.mjs --from <path>   # explicit atomic overwrite from a snapshot
 
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -33,7 +8,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, "..");
 const TARGET = resolve(ROOT, "registry.json");
 
-// 本仓在总库根两层深处：scripts 上跳三级 = 总库根（同 HelperWorker worker 侧口径）
 function allJsonPath() {
   return (
     process.env.HARDHAT_ALL_JSON ??
@@ -85,7 +59,6 @@ function readJson(path, label) {
   }
 }
 
-// ── default mode: canonical sync from all.json ───────────────────────────────
 function syncFromAllJson() {
   const all = readJson(allJsonPath(), "deployments/all.json");
   const current = readJson(TARGET, "current registry.json");
@@ -96,7 +69,6 @@ function syncFromAllJson() {
   const archiveChains = Object.keys(current.chains ?? {});
   if (!archiveChains.length) throw new Error("current registry.json has no chains — refusing to guess");
 
-  // 链级硬校验：档案链必须都在 all.json 里（写盘前抛错，不半写）
   for (const chainId of archiveChains) {
     if (!all[chainId]) {
       throw new Error(
@@ -106,7 +78,6 @@ function syncFromAllJson() {
     }
   }
 
-  // 新链只报不接：registry 链 = sweep 启用面，加链属业务决策（手工 + 两个覆盖变量亦可）
   const extraChains = allChains.filter((c) => !archiveChains.includes(c));
   if (extraChains.length) {
     notice(`all.json chains not in this archive (NOT added): ${extraChains.join(", ")}`);
@@ -180,7 +151,6 @@ function syncFromAllJson() {
     return;
   }
 
-  // 原子写：先 tmp 再 rename，任何前置抛错都不会留半写产物
   const tmp = `${TARGET}.tmp-sync`;
   writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
   renameSync(tmp, TARGET);
@@ -188,7 +158,6 @@ function syncFromAllJson() {
   console.log(`sync ok: chains=${archiveChains.join(",")} mapped=${mapped} preserved=${preserved}`);
 }
 
-// ── --from mode: explicit atomic overwrite from a snapshot ───────────────────
 function overwriteFrom(fromPath) {
   const next = readJson(resolve(fromPath), "source");
   if (next === null || typeof next !== "object" || Array.isArray(next) || Object.keys(next).length === 0) {
@@ -198,7 +167,6 @@ function overwriteFrom(fromPath) {
   try {
     current = JSON.parse(readFileSync(TARGET, "utf8"));
   } catch {
-    // missing/unreadable target: treat as empty, everything counts as added
   }
   const { added, removed, changed } = diffSummary(current, next);
   console.log("Diff summary (current -> incoming):");
