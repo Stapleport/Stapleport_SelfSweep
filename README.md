@@ -6,6 +6,8 @@
 
 **[English](#english) | [中文](#中文)**
 
+多链配置使用 MIN_SWEEP_<链号> 覆盖该链完整阈值表，MAX_GAS_PRICE_WEI_<链号> 覆盖单价上限。未收录链需显式设置 RPC_URL_<链号> 和 IMPUTATIONS_<链号>。先核对 RPC 链号，按链号与代币地址缓存精度。精度读取失败则跳过该币。首次观察新增资产或通道时记录累计值基线，之后只报告新增到账。
+
 An unattended auto-collection (sweep) worker for Stapleport merchants: it watches your payment channels on a schedule, and sweeps balances to your treasury once a per-token threshold is met — using **only the Imputations contract**. Your key, your worker: no Stapleport API, no backend, no database.
 
 Where the official product has an executor sweep for you, SelfSweep lets you be your own executor with one Cloudflare Worker on the free tier.
@@ -81,6 +83,8 @@ Everything lives in `wrangler.jsonc` vars (public, non-sensitive) + one secret. 
 | `CHAIN_IDS` | ✅ | Comma-separated chainIds, e.g. `"56,31339"` (78753 retired from the local stack 2026-10-14) |
 | `CHANNEL_SECRET` / `CHANNEL_FROM` / `CHANNEL_TO` | pick one | Channel range: order = `secret-6-digit-number`, identical to the web app's "secret-number" channels |
 | `CHANNEL_ORDERS` | pick one | Explicit full order names, comma-separated; takes precedence over the range |
+| MIN_SWEEP_&lt;chainId&gt; | | Replaces the full threshold map for this chain. Empty or unusable overrides skip the chain. Read each token's decimals on its own network. |
+| MAX_GAS_PRICE_WEI_&lt;chainId&gt; | | Per-chain gas price cap in wei. A missing override inherits the global setting. |
 | `MIN_SWEEP` | | JSON: token → human-readable threshold. `"native"` = native coin, other keys = ERC20 addresses (decimals are read from the chain at runtime). **Only tokens with a threshold are swept.** Default `{"native":"0.01"}` |
 | `GAS_BUFFER_X10` | | Profit safety margin ×N/10 (default 12 = ×1.2). Applies to groups containing native coin |
 | `MAX_TX_PER_TICK` | | Max broadcasts per chain per tick (default 1 — one multi-token pack is plenty) |
@@ -232,6 +236,8 @@ npm run deploy
 | `CHAIN_IDS` | ✅ | 逗号分隔 chainId，如 `"56,31339"`（78753 已于 2026-10-14 从本地栈退役） |
 | `CHANNEL_SECRET` / `CHANNEL_FROM` / `CHANNEL_TO` | 二选一 | 通道号段：order = `密语-6位补零编号`，与网页「密语-编号」完全一致 |
 | `CHANNEL_ORDERS` | 二选一 | 显式列通道全名（逗号分隔），优先于号段 |
+| MIN_SWEEP_&lt;chainId&gt; | | Replaces the full threshold map for this chain. Empty or unusable overrides skip the chain. Read each token's decimals on its own network. |
+| MAX_GAS_PRICE_WEI_&lt;chainId&gt; | | Per-chain gas price cap in wei. A missing override inherits the global setting. |
 | `MIN_SWEEP` | | JSON：token → 人类可读阈值。`"native"` 表示原生币，其余键为 ERC20 地址（decimals 运行时从链上读）。**给谁设了阈值才归集谁**。默认 `{"native":"0.01"}` |
 | `GAS_BUFFER_X10` | | 盈利安全边际 ×N/10（默认 12 = ×1.2），只作用于含原生币的归集组 |
 | `MAX_TX_PER_TICK` | | 每 tick 每链最多几笔（默认 1，一笔多币种打包够用） |

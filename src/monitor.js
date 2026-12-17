@@ -25,7 +25,11 @@ export async function monitorChain(env, cfg, chainId, chain) {
     for (const [path, rec] of perPath) {
       const k = `${token}:${path}`;
       next[k] = rec.toString();
-      const before = BigInt(prev.get(k) ?? '0');
+      if (!prev.has(k)) {
+        changed = true;
+        continue;
+      }
+      const before = BigInt(prev.get(k));
       if (rec > before) {
         changed = true;
         if (!firstRun) {

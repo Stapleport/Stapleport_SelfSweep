@@ -3,8 +3,8 @@ import { parseCsvList, isAddress, bigIntVar, lockMsFromEnv } from '@stapleport/w
 
 export { parseCsvList, isAddress };
 
-export function parseMinSweep(jsonStr) {
-  const fallback = new Map([[NATIVE, '0.01']]);
+export function parseMinSweep(jsonStr, strict = false) {
+  const fallback = strict ? new Map() : new Map([[NATIVE, '0.01']]);
   const s = String(jsonStr ?? '').trim();
   if (!s) return fallback;
   let obj;
@@ -13,9 +13,11 @@ export function parseMinSweep(jsonStr) {
   } catch {
     return fallback;
   }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return fallback;
   const m = new Map();
   for (const [k, v] of Object.entries(obj)) {
     const token = k.toLowerCase() === 'native' ? NATIVE : k.toLowerCase();
+    if (!isAddress(token)) continue;
     if (typeof v === 'string' || typeof v === 'number') {
       const str = String(v).trim();
       if (/^\d+(\.\d+)?$/.test(str) && Number(str) >= 0) m.set(token, str);
@@ -49,7 +51,13 @@ export function loadConfig(env) {
   const minSweep = parseMinSweep(env.MIN_SWEEP);
   return {
     treasury,
-    chainIds: parseCsvList(env.CHAIN_IDS ?? '31337'),
+    chainIds: [...new Set(parseCsvList(env.CHAIN_IDS ?? '31337'))],
+    forChain(chainId) {
+      const raw = env['MIN_SWEEP_' + chainId];
+      if (raw == null) return this;
+      const thresholds = parseMinSweep(raw, true);
+      return { ...this, minSweep: thresholds, tokens: [...thresholds.keys()].filter(t => t !== NATIVE) };
+    },
     minSweep,
     tokens: [...minSweep.keys()].filter((t) => t !== NATIVE),
     ...resolveOrders(env),

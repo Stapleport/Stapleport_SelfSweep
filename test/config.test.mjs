@@ -66,3 +66,25 @@ test('loadConfig：空串回落 + treasury 归一化', () => {
   assert.equal(loadConfig({ TREASURY: '0x123' }).treasury, null);
   assert.equal(isAddress(good), true);
 });
+
+test('chain-specific thresholds override global tokens without leaking into other networks', () => {
+  const token = '0x' + 'ab'.repeat(20);
+  const cfg = loadConfig({ MIN_SWEEP: '{"native":"1"}', MIN_SWEEP_1: JSON.stringify({ [token]: '1.5' }), MIN_SWEEP_56: 'bad' });
+  assert.equal(cfg.forChain(1).minSweep.get(token), '1.5');
+  assert.equal(cfg.forChain(1).minSweep.has(NATIVE), false);
+  assert.equal(cfg.forChain(56).minSweep.size, 0);
+  assert.equal(cfg.forChain(8453).minSweep.get(NATIVE), '1');
+});
+
+test('same address may have different decimals on different chains and failures do not cache 18', async t => {
+  const { tokenDecimals } = await import('../src/sweep.js');
+  const token = '0x' + 'cd'.repeat(20);
+  let result = '0x';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ result }));
+  await assert.rejects(tokenDecimals(1, 'https://rpc.invalid', token));
+  result = '0x' + '6'.padStart(64, '0');
+  assert.equal(await tokenDecimals(1, 'https://rpc.invalid', token), 6);
+  result = '0x' + '12'.padStart(64, '0');
+  assert.equal(await tokenDecimals(56, 'https://rpc.invalid', token), 18);
+  assert.equal(await tokenDecimals(1, 'https://rpc.invalid', token), 6);
+});

@@ -3,7 +3,7 @@ import { loadConfig } from './config.js';
 import { sweepChain, resolveChain } from './sweep.js';
 import { monitorChain } from './monitor.js';
 import { notify } from './notify.js';
-import { rpc, fmtNative } from './lib/rpc.js';
+import { rpc } from './lib/rpc.js';
 import { receiptStatus, createTickLock } from '@stapleport/worker-kit';
 
 let tickLock = null;
@@ -41,6 +41,7 @@ export default {
         chains: cfg.chainIds,
         channels: cfg.orders.length,
         tokens: ['native', ...cfg.tokens],
+        tokensByChain: Object.fromEntries(cfg.chainIds.map(id => [id, [...cfg.forChain(id).minSweep.keys()]])),
         kvState: Boolean(env.STATE),
         webhook: Boolean(cfg.webhookUrl),
         dryRun: cfg.dryRun,
@@ -79,15 +80,19 @@ async function runTick(env, cfg, ctx) {
       continue;
     }
     try {
+      const scoped = cfg.forChain(chainId);
+      if (!scoped.minSweep.size) continue;
+      const rpcChain = await rpc(chain.rpcUrl, 'eth_chainId', []);
+      if (!/^0x[0-9a-f]+$/i.test(rpcChain) || Number(rpcChain) !== Number(chainId)) throw Error('wrong RPC chain');
       if (env.STATE) {
-        const arrivals = await monitorChain(env, cfg, chainId, chain);
+        const arrivals = await monitorChain(env, scoped, chainId, chain);
         for (const a of arrivals) {
-          console.log(`[selfsweep] 到账 chain=${chainId} 通道=${a.channel} delta=${fmtNative(a.delta)}`);
+          console.log(`[selfsweep] 到账 chain=${chainId} 通道=${a.channel} token=${a.token} deltaRaw=${a.delta}`);
           ctx.waitUntil(notify(env, { event: 'arrival', ...a }));
         }
       }
 
-      const sent = await sweepChain(env, cfg, wallet, chainId);
+      const sent = await sweepChain(env, scoped, wallet, chainId);
       for (const s of sent) {
         pendingSweeps.set(s.tx, s);
         ctx.waitUntil(notify(env, { event: 'sweep_sent', ...s }));

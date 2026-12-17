@@ -1,5 +1,6 @@
+import { maxGasPriceWei as chainGasCap } from '@stapleport/collect-kit';
 import { privateKeyToAccount } from 'viem/accounts';
-import { encodeFunctionData, decodeFunctionResult } from 'viem';
+import { encodeFunctionData, decodeFunctionResult, formatUnits } from 'viem';
 import registry from '../registry.json' with { type: 'json' };
 import { rpc, fmtNative } from './lib/rpc.js';
 import { callView, encodeImputationall } from './lib/tx.js';
@@ -18,7 +19,6 @@ import {
   qualifyPaths,
   parseSystemInfo,
   netAfterFees,
-  bigIntVar,
   parseCsvList,
 } from '@stapleport/worker-kit';
 
@@ -38,20 +38,15 @@ const ERC20_DEC_ABI = [
   { name: 'decimals', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] },
 ];
 const decimalsCache = new Map();
-async function tokenDecimals(rpcUrl, token) {
-  const hit = decimalsCache.get(token);
-  if (hit !== undefined) return hit;
-  let d = 18;
-  try {
-    const data = encodeFunctionData({ abi: ERC20_DEC_ABI, functionName: 'decimals' });
-    const raw = await rpc(rpcUrl, 'eth_call', [{ to: token, data }, 'latest']);
-    const v = Number(decodeFunctionResult({ abi: ERC20_DEC_ABI, functionName: 'decimals', data: raw }));
-    if (Number.isFinite(v) && v >= 0) d = v;
-  } catch (e) {
-    console.log(`[selfsweep] token ${token} decimals() 读取失败（${e.message}），按 18 位换算阈值`);
-  }
-  decimalsCache.set(token, d);
-  return d;
+export async function tokenDecimals(chainId, rpcUrl, token) {
+  const key = chainId + ':' + token.toLowerCase();
+  if (decimalsCache.has(key)) return decimalsCache.get(key);
+  const data = encodeFunctionData({ abi: ERC20_DEC_ABI, functionName: 'decimals' });
+  const raw = await rpc(rpcUrl, 'eth_call', [{ to: token, data }, 'latest']);
+  const decimals = Number(decodeFunctionResult({ abi: ERC20_DEC_ABI, functionName: 'decimals', data: raw }));
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) throw Error('invalid decimals');
+  decimalsCache.set(key, decimals);
+  return decimals;
 }
 
 const CHANNEL_SECRET_PLACEHOLDER = '<SET_ME>';
@@ -87,10 +82,12 @@ export async function sweepChain(env, cfg, wallet, chainId) {
   const balances = balancesByTokenPath(result);
 
   const thresholds = new Map();
+  const precisions = new Map();
   for (const [token, thresholdHuman] of cfg.minSweep.entries()) {
     if (!balances.get(token)?.size) continue;
-    const decimals = isNative(token) ? 18 : await tokenDecimals(rpcUrl, token);
     try {
+      const decimals = isNative(token) ? 18 : await tokenDecimals(chainId, rpcUrl, token);
+      precisions.set(token, decimals);
       thresholds.set(token, humanToRaw(thresholdHuman, decimals));
     } catch (e) {
       console.log(`[selfsweep] MIN_SWEEP[${token}] 阈值非法（${e.message}），跳过该币`);
@@ -106,7 +103,7 @@ export async function sweepChain(env, cfg, wallet, chainId) {
   const data = encodeImputationall(cfg.treasury, tokenTasks);
 
   const gasPrice = effectiveGasPrice(await rpc(rpcUrl, 'eth_gasPrice', []));
-  const maxGasPriceWei = bigIntVar(env.MAX_GAS_PRICE_WEI, 50_000_000_000n);
+  const maxGasPriceWei = chainGasCap(env, chainId);
   if (gasPrice > maxGasPriceWei) {
     console.log(`[selfsweep] 链 ${chainId} gasPrice ${gasPrice} wei 超过上限 ${maxGasPriceWei} wei（MAX_GAS_PRICE_WEI），本轮不发`);
     return [];
@@ -143,7 +140,7 @@ export async function sweepChain(env, cfg, wallet, chainId) {
   }
 
   const summary = [...qualifying.entries()]
-    .map(([t, q]) => `${isNative(t) ? 'native' : `${t.slice(0, 8)}…`}:${fmtNative(q.total)}×${q.paths.length}path`)
+    .map(([t, q]) => `${isNative(t) ? 'native' : `${t.slice(0, 8)}…`}:${formatUnits(q.total, precisions.get(t))}×${q.paths.length}path`)
     .join(' ');
   if (cfg.dryRun) {
     console.log(`[selfsweep][dry-run] chain=${chainId} 将归集 ${summary}，gas≈${gas} 成本≈${fmtNative(cost)} —— 未广播`);
