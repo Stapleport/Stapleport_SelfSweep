@@ -1,0 +1,311 @@
+{
+  "schemaVersion": 1,
+  "chainId": 56,
+  "hub": "0x16C171e909C29d86267150f004bdD26a6b0d2743",
+  "token": "0x55d398326f99059fF775485246999027B3197955",
+  "symbol": "USDT",
+  "decimals": 18,
+  "version": 1,
+  "chainList": "https://api.stapleport.com/v1/chains?project=imputations",
+  "integration": "https://collect.stapleport.com/docs/contract.md",
+  "pathEncoding": "keccak256(UTF8(channel))",
+  "encodingTestOnly": {
+    "channel": "0xCafe-订单-42",
+    "path": "0x59f3f72169f2a1c3cdcdfc966ce8cde711aaf36069a0634541fe7c5830765ca6"
+  },
+  "abi": [
+    {
+      "inputs": [],
+      "name": "Stapleport_version",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "treasury",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "path",
+          "type": "bytes32"
+        }
+      ],
+      "name": "getwalletadd",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "walletadd",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "treasury",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes32[]",
+          "name": "paths",
+          "type": "bytes32[]"
+        }
+      ],
+      "name": "getwalletadds",
+      "outputs": [
+        {
+          "internalType": "address[]",
+          "name": "walletadds",
+          "type": "address[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "treasury",
+          "type": "address"
+        },
+        {
+          "components": [
+            {
+              "internalType": "address",
+              "name": "token",
+              "type": "address"
+            },
+            {
+              "internalType": "bytes32[]",
+              "name": "paths",
+              "type": "bytes32[]"
+            }
+          ],
+          "internalType": "struct channel_read.s_getbalanceinput[]",
+          "name": "getbalanceinputs",
+          "type": "tuple[]"
+        }
+      ],
+      "name": "gettokensreceiveds",
+      "outputs": [
+        {
+          "components": [
+            {
+              "components": [
+                {
+                  "internalType": "bytes32",
+                  "name": "path",
+                  "type": "bytes32"
+                },
+                {
+                  "internalType": "address",
+                  "name": "token",
+                  "type": "address"
+                },
+                {
+                  "internalType": "address",
+                  "name": "account",
+                  "type": "address"
+                },
+                {
+                  "internalType": "uint256",
+                  "name": "balance",
+                  "type": "uint256"
+                },
+                {
+                  "internalType": "uint256",
+                  "name": "paid_total",
+                  "type": "uint256"
+                },
+                {
+                  "internalType": "uint256",
+                  "name": "received",
+                  "type": "uint256"
+                }
+              ],
+              "internalType": "struct channel_read.s_accountreceived[]",
+              "name": "accountinfos",
+              "type": "tuple[]"
+            },
+            {
+              "internalType": "uint256",
+              "name": "total_received",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct channel_read.s_token_accountreceived[]",
+          "name": "token_receiveds",
+          "type": "tuple[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "treasury",
+          "type": "address"
+        }
+      ],
+      "name": "treasury_settings",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "address",
+              "name": "affiliate",
+              "type": "address"
+            },
+            {
+              "internalType": "uint64",
+              "name": "bind_time",
+              "type": "uint64"
+            },
+            {
+              "internalType": "bool",
+              "name": "event_switch",
+              "type": "bool"
+            },
+            {
+              "internalType": "bool",
+              "name": "ac_full",
+              "type": "bool"
+            },
+            {
+              "internalType": "address",
+              "name": "collect_auth",
+              "type": "address"
+            }
+          ],
+          "internalType": "struct m_storage.s_treasury_settings",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "systeminfo",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint64",
+              "name": "owner_fee",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "affiliate_fee",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "helper_fee",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "gas_price_reward",
+              "type": "uint64"
+            },
+            {
+              "internalType": "contract IUniswapV2Router",
+              "name": "router",
+              "type": "address"
+            }
+          ],
+          "internalType": "struct m_storage.s_systeminfo",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "treasury",
+          "type": "address"
+        }
+      ],
+      "name": "fee_state",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "exempt",
+          "type": "bool"
+        },
+        {
+          "internalType": "uint32",
+          "name": "collectCount",
+          "type": "uint32"
+        },
+        {
+          "internalType": "uint32",
+          "name": "paidCount",
+          "type": "uint32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "address",
+              "name": "treasury",
+              "type": "address"
+            },
+            {
+              "components": [
+                {
+                  "internalType": "address",
+                  "name": "token",
+                  "type": "address"
+                },
+                {
+                  "internalType": "bytes32[]",
+                  "name": "paths",
+                  "type": "bytes32[]"
+                }
+              ],
+              "internalType": "struct collect_writer.s_tokentask[]",
+              "name": "tokentasks",
+              "type": "tuple[]"
+            }
+          ],
+          "internalType": "struct collect_writer.s_imputationinfo",
+          "name": "imputationinfo",
+          "type": "tuple"
+        }
+      ],
+      "name": "imputationall",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ]
+}
