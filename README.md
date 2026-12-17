@@ -1,5 +1,7 @@
 # Stapleport SelfSweep
 
+[Reconcile a 1 USDT payment offline · 主网实单复算](./examples/bsc-usdt/SETTLEMENT.md) · [WooCommerce ZIP and checksum](https://collect.stapleport.com/developers/guides/woocommerce/en/) · [More free integrations](https://collect.stapleport.com/developers/guides/integrations/en/)
+
 [One address per BSC invoice with CREATE2](./examples/bsc-usdt/CREATE2.md) · [中文只读实验](./examples/bsc-usdt/CREATE2.zh.md) — compare a refresh, a second buyer and a different merchant. No wallet or payment needed.
 
 [Run the BSC USDT merchant example · 商户对账示例](./examples/bsc-usdt) — try a split payment, a sweep and a retry offline with Node.js and SQLite. No keys required.
