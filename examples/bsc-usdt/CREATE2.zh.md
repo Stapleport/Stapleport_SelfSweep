@@ -53,6 +53,8 @@ const wallet = await client.readContract({
 
 ## 根据业务选接入方式
 
+分配通道前，先比较[一单一地址和复用地址](https://collect.stapleport.com/developers/guides/order-addresses/)的对账方式，再估算[首次和后续归集费用](https://collect.stapleport.com/developers/guides/sweep-costs/)。
+
 - [直连合约](https://collect.stapleport.com/developers/)适合自己管理订单和归集策略。只读查询不会安排归集。仓库里的范围扫描 Worker 无法自行发现任意随机通道。
 - [托管订单 API](https://collect.stapleport.com/developers/managed-api/) 和[中文 OpenAPI](https://collect.stapleport.com/openapi.zh.json)提供托管建单和符合条件的归集。保存返回的订单绑定与基线，重试时复用。
 - 已有商城可先试[测试网流程](https://collect.stapleport.com/quickstart/)，再按各插件支持的网络和资产选 [SDK 或插件](https://collect.stapleport.com/developers/guides/integrations/)。

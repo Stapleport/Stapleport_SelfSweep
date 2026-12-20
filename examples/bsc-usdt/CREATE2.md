@@ -53,6 +53,8 @@ An offline treasury key cannot protect a QR code substituted by a compromised ch
 
 ## Which part do you want to run?
 
+Before choosing a channel policy, compare [one address per order](https://collect.stapleport.com/developers/guides/order-addresses/en/) with reuse and estimate [first and repeat sweep costs](https://collect.stapleport.com/developers/guides/sweep-costs/en/).
+
 - [Direct contract guide](https://collect.stapleport.com/docs/contract.md) for your own invoice ledger and sweep policy. These reads do not schedule a sweep. The repository's range-based Worker will not discover arbitrary random channels on its own.
 - [Hosted order API](https://collect.stapleport.com/developers/managed-api/en/) and [OpenAPI](https://collect.stapleport.com/openapi.json) for managed orders and eligible sweeps. Use the returned invoice binding and baseline. Preserve them across retries.
 - [Testnet walkthrough](https://collect.stapleport.com/quickstart/en/) and [SDK and plugins](https://collect.stapleport.com/developers/guides/integrations/en/) for an existing store. Check supported networks and assets for each adapter.
