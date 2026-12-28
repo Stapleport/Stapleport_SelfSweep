@@ -2,7 +2,9 @@
 
 [SelfSweep](../README.md) · [模板](../wrangler.sweep.jsonc) · [连接已有执行器](./control.md) · [只读网关](./gateway.md)
 
-私有 Worker 按你的策略将通道收款归集到指定国库。国库**公开地址**由你填写，连接网页钱包不会自动填入。执行账号使用独立钱包，须先有目标链的原生币支付 Gas。在测试链给执行账号领 Gas 与向通道或订单模拟付款分开操作。演练只需执行账号公开地址，实发才需要独立的执行私钥。**切勿将国库私钥交给执行器，也不要在网页或网关配置任何钱包私钥。**
+私有 Worker 按你的策略将通道收款归集到指定国库。国库可手填公开地址，也可使用已连接的钱包。执行账号使用独立钱包，须先有目标链的原生币支付 Gas。演练只需执行账号公开地址，实发才需要独立的执行私钥。**切勿将国库私钥交给执行器，也不要在网页或网关配置任何钱包私钥。**
+
+在 [SP 测试链](./testnet.md#channel)，水龙头向国库发放 1 USDSP 或 1,000 TUSDT。由付款钱包签名或扫码转入通道后，才有相应收款可供归集。执行钱包可另领 1 USDSP 付 Gas。网页默认用钱包签名普通归集，使用私有执行器时可选择[同源或自定义网关](./control.md)。
 
 Use a separate, prefunded gas wallet. Rehearsals need only public addresses. Store its signing key in your private Worker only. Browser wallet signing and [SP managed collection](./control.md#managed) are separate options.
 
@@ -48,7 +50,7 @@ node --test --test-name-pattern='public executor dry run' test/lean-sweep.test.m
 
 **测试代币换原生币**可从 [TUSDT 演示](https://stapleport-selfsweep-lab.kflc.workers.dev/?asset=TUSDT&mode=fixed&lang=zh) 生成配置。手写时将 `MIN_SWEEP` 设为 JSON 字符串 `{"0x7B14492FBb6Aa8ADE9BDFf6fdFe8BeF5a4a1291d":"0.01"}`。选 `SWEEP_MODE=lean`、`GAS_MODE=auto`，设置正值的 `MAX_GAS_ADVANCE_WEI` 和 `MAX_ADVANCE_BPS`。页面里填的原生币金额会自动转成 wei。保持模拟模式，先看自己的报价、比例和费用预算。
 
-**使用网页配置**时，在测试链 `78756` 查询自己的国库和通道，选择「配置执行器」，填写独立执行账号公开地址，选定归集与费用策略。把下载的 `wrangler.sweep.local.jsonc` 放到仓库根目录。该文件包含通道编号，请保留在本地。核对 `vars`，尤其是通道、金额门槛和费用上限。下载配置默认 `DRY_RUN="true"`、`SCHEDULED="false"`。
+**使用网页配置**时，在测试链 `78756` 查询自己的国库和通道，在私有执行器配置中填写独立执行账号公开地址，选定归集与费用策略。把下载的 `wrangler.sweep.local.jsonc` 放到仓库根目录。该文件包含通道编号，请保留在本地。核对 `vars`，尤其是通道、金额门槛和费用上限。下载配置默认 `DRY_RUN="true"`、`SCHEDULED="false"`。
 
 **手工配置**时可从模板复制。模板默认 `78756`、`demo-000001`、原生币门槛 `0.01`、`DRY_RUN="true"`、`SCHEDULED="true"`。替换 `TREASURY`、`EXECUTOR_ADDRESS` 和 `CHANNEL_ORDERS`。仅测试本地定时扫描时，也可将[本地变量样例](./sweep.vars.example)复制为 `.dev.vars`，填入两项公开地址后运行 `pnpm run dev:sweep`。该脚本读取仓库模板。
 

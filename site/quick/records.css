@@ -1,0 +1,128 @@
+.cq-records {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.cq-records .cq-records-heading,
+.cq-records .cq-records-pages {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.cq-records-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.cq-records-empty {
+  padding: .75rem;
+  background: var(--cq-soft);
+  color: var(--cq-muted);
+  font-size: .875rem;
+}
+
+.cq-records-scroll {
+  max-block-size: 24rem;
+  overflow: auto;
+  border: 1px solid var(--cq-line);
+  border-radius: .5rem;
+}
+
+.cq-records-scroll table {
+  width: 100%;
+  min-inline-size: 30rem;
+  border-spacing: 0;
+  border-collapse: separate;
+  color: var(--cq-ink);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+.cq-records-scroll :is(th, td) {
+  padding: .5rem .625rem;
+  text-align: start;
+  vertical-align: top;
+}
+
+.cq-records-scroll th {
+  position: sticky;
+  top: 0;
+  color: var(--cq-muted);
+  background: var(--cq-soft);
+  font-weight: 600;
+}
+
+.cq-records-scroll td {
+  border-block-start: 1px solid var(--cq-line);
+}
+
+.cq-records-scroll :is(th, td):last-child {
+  text-align: end;
+  font-weight: 600;
+}
+
+.cq-records-scroll time {
+  display: inline-block;
+  min-inline-size: 6rem;
+}
+
+.cq-records-scroll code {
+  display: block;
+  min-inline-size: 7em;
+  font-size: inherit;
+}
+
+.cq-records-scroll strong {
+  display: block;
+  color: var(--cq-accent);
+  font: 600 .75rem/1.5 system-ui, sans-serif;
+}
+
+.cq-records-details {
+  font-size: .8125rem;
+  color: var(--cq-muted);
+}
+
+.cq-records-details summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.cq-records-details dl {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: .375rem 1rem;
+  margin: .625rem 0 0;
+}
+
+.cq-records-details dd {
+  margin: 0;
+  color: var(--cq-ink);
+}
+
+.cq-records-details code {
+  user-select: all;
+  white-space: normal;
+}
+
+@media (max-width: 560px) {
+  .cq-records-details dl {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: .125rem;
+  }
+
+  .cq-records-details dd {
+    margin-block-end: .375rem;
+  }
+
+  .cq-records-pages .cq-note {
+    order: -1;
+    flex-basis: 100%;
+  }
+}

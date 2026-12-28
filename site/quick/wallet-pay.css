@@ -1,0 +1,65 @@
+.cq-wallet-pay,
+.cq-wallet-status {
+  display: grid;
+  gap: .45rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.cq-wallet-pay .cq-wallet-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.cq-wallet-pay .cq-wallet-actions > .cq-field {
+  flex: 0 1 8.5rem;
+  inline-size: 8.5rem;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cq-wallet-pay :is(code, .cq-btn) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cq-wallet-pay code {
+  user-select: all;
+}
+
+.cq-wallet-pay .cq-wallet-review {
+  max-inline-size: min(29rem, 100% - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+}
+
+.cq-wallet-review > strong {
+  display: block;
+  margin-block-end: .5rem;
+}
+
+.cq-wallet-review dl {
+  margin-block: 1rem;
+  font-size: .875rem;
+}
+
+.cq-wallet-review dt {
+  margin-block-start: .625rem;
+  color: var(--cq-muted);
+}
+
+.cq-wallet-review dd {
+  margin: .125rem 0 0;
+  color: var(--cq-ink);
+  overflow-wrap: anywhere;
+}
+
+.cq-wallet-review .cq-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

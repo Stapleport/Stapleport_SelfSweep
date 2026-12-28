@@ -165,8 +165,14 @@ jq '{fromPreviousWei:.deltaWei,checkpoint}' <<<"$NEXT"
 
 - **按金额对账**。`received = balance + paid_total`。两次读取间先收到 2 和 3 USDSP、再归集 5 USDSP，余额可能仍为零，累计差额仍为 5 USDSP。一次差额可能包含多笔，无法据此还原付款人、笔数和交易哈希。
 - **按笔入账**。若只接受原生币直接转账，自行从上次已处理高度的下一块扫描至 `finalized`。用 `eth_getBlockByNumber(height, true)` 取完整交易，筛选 `to` 等于已登记地址且 `value > 0` 的交易。用 `eth_getTransactionReceipt(hash)` 验证 `status = 0x1`、交易哈希、区块号、区块哈希和交易索引。按 `(chainId, transactionHash)` 去重，入账金额取 `value`。内部合约转账不在这套筛选范围内，需要单独的执行追踪和去重规则，缺少证据时进入人工核对。
-- **ERC-20 逐笔核实**。核对规范区块内成功回执的 `Transfer`，仅接受指定代币合约发出的有效日志。检查通道地址或订单地址及金额，按 `chainId + token + transactionHash + logIndex` 去重。代币金额取日志中的最小单位，交易 `value` 只表示附带的原生币。[TUSDT 水龙头验收](../site/test-payment.js)会按同一回执中该通道转入减转出的净额核对 1,000 TUSDT。
+- **ERC-20 逐笔核实**。核对规范区块内成功回执的 `Transfer`，仅接受指定代币合约发出的有效日志。检查通道地址或订单地址及金额，按 `chainId + token + transactionHash + logIndex` 去重。代币金额取日志中的最小单位，交易 `value` 只表示附带的原生币。
 - **持久化**。接入方在同一数据库事务内校验旧进度、写入账本、更新高度与哈希，并对重复任务设置唯一约束。若逐笔入账，累计差额只用于对账，避免重复记账。部分付款、多付、迟到款及未匹配款按自己的业务规则处理。示例不保存进度，也不提供常驻监听器。
+
+### 钱包直付 · Wallet payment
+
+[钱包直付](../site/wallet-payment.js)使用 `sendPayment`。固定通道默认 0.01，订单按[应收与累计收款](../site/invoice.js)之差填入，允许部分支付。提交前重读最新通道并检查余额、网络和账号。原生币直接发给通道，ERC-20 调用代币合约的 `transfer(channel, amount)`，附带原生币为 0。钱包负责签名和广播，测试水龙头向国库发币的交易与通道付款分别核对。
+
+页面每 4 秒轮询最终确认，也可手动更新。`checkPayment` 按付款哈希核对回执、规范区块、交易索引、付款账号、目标、金额和调用数据。ERC-20 还要求同一回执中付款人向通道转入指定金额，且通道净增额与该笔付款相符。`pending` 继续等待，`unknown` 先查钱包记录，避免重复提交。扫码付款可用通道累计额核账，逐笔凭证按上文另查。
 
 ## 4. 按固定区块翻查归集记录
 
@@ -210,7 +216,7 @@ console.log({ normal, lean })
 
 签名前按 [`prepareSweep`](../site/chain.js) 的顺序复查。固定的历史快照只用于核账。
 
-1. 刷新时页面用 `eth_accounts` 读取钱包仍授权的账号，不弹窗、不自动填写国库。预检时用 `eth_chainId`、`eth_accounts` 核对 78756 和签名账号。重新取 `latest` 高度，在该高度读通道、国库设置和 `logicOf(data.slice(0,10))`。入口逻辑为零地址、出现未经核实的路由变更、余额为零时停止。`collect_auth` 非零时使用国库或授权账号。零地址表示此项未限制触发人，仍须通过模拟。
+1. 国库地址可手填，也可使用已连接的钱包。归集预检时用 `eth_chainId`、`eth_accounts` 核对 78756 和签名账号。重新取 `latest` 高度，在该高度读通道、国库设置和 `logicOf(data.slice(0,10))`。入口逻辑为零地址、出现未经核实的路由变更、余额为零时停止。`collect_auth` 非零时使用国库或授权账号。零地址表示此项未限制触发人，仍须通过模拟。
 2. 普通模式若免协议费则费用为零，否则对 `owner_fee`、`helper_fee`、`affiliate_fee` 分别计算 `balance * rate / 10n ** 18n` 后向下取整再求和。费用达到余额时停止。协议费用和签名人承担的网络费分开估算。
 3. 获取 `eth_gasPrice`，检查 `eth_getBalance(account, "pending")`。页面的价格上限是 50 gwei。构造 `{from: account, to: Hub, value: "0x0", data, gasPrice}`，通过 `eth_estimateGas` 估算，取 `gas = (estimate * 12n + 9n) / 10n`。签名人余额应覆盖 `gas * gasPrice`。JSON-RPC 数量使用最短十六进制字符串。
 4. 对带 `gas` 的同一对象执行 `eth_call([tx, "latest"])`，期望返回 `0x`。预检失败或参数变化时重新核对。模拟通过后链上状态仍可能发生变化。

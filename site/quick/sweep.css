@@ -1,0 +1,144 @@
+.cq-sweep,
+.cq-signer,
+.cq-managed,
+.cq-sweep-receipt {
+  display: grid;
+  min-inline-size: 0;
+  gap: .55rem;
+  overflow-wrap: anywhere;
+}
+
+.cq-sweep .cq-sweep-actions {
+  justify-content: space-between;
+}
+
+.cq-sweep-actions .cq-choice {
+  max-inline-size: 100%;
+  flex-wrap: wrap;
+}
+
+.cq-sweep-actions .cq-choice button {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cq-signer .cq-row,
+.cq-sweep .cq-sweep-actions,
+.cq-managed .cq-row,
+.cq-sweep-receipt .cq-row,
+.cq-sweep-review .cq-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.cq-signer,
+.cq-managed {
+  padding-block-start: .625rem;
+  border-block-start: 1px solid var(--cq-line);
+}
+
+.cq-signer code,
+.cq-sweep-review code,
+.cq-sweep-receipt code,
+.cq-managed code {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+  user-select: all;
+}
+
+.cq-signer .cq-gas,
+.cq-managed a {
+  font-size: .875rem;
+}
+
+.cq-signer .cq-gas span,
+.cq-sweep-review dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.cq-managed a {
+  color: var(--cq-accent);
+  text-underline-offset: .18em;
+}
+
+.cq-sweep-receipt {
+  gap: .35rem;
+  padding: .75rem;
+  border-radius: .625rem;
+  background: var(--cq-soft);
+  font-size: .875rem;
+}
+
+.cq-sweep .cq-sweep-review {
+  max-inline-size: min(36rem, 100% - 2rem);
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  color: var(--cq-ink);
+}
+
+.cq-sweep-review > strong {
+  display: block;
+  margin-block-end: .5rem;
+}
+
+.cq-sweep-review dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  gap: .5rem .75rem;
+  margin-block: .875rem;
+  font-size: .875rem;
+  line-height: 1.45;
+}
+
+.cq-sweep-review dt {
+  color: var(--cq-muted);
+}
+
+.cq-sweep-review dd {
+  min-inline-size: 0;
+  margin: 0;
+  text-align: end;
+  color: var(--cq-ink);
+}
+
+.cq-sweep-review details {
+  margin-block-end: .75rem;
+  padding-block: .625rem;
+  border-block: 1px solid var(--cq-line);
+  font-size: .875rem;
+}
+
+.cq-sweep-review summary {
+  cursor: pointer;
+  color: var(--cq-accent);
+}
+
+.cq-sweep-review .cq-row {
+  justify-content: flex-end;
+  margin-block-start: .875rem;
+}
+
+@media (max-width: 35rem) {
+  .cq-sweep-actions .cq-choice {
+    flex: 1 1 100%;
+  }
+
+  .cq-sweep-actions > .cq-btn {
+    flex: 1 1 auto;
+  }
+
+  .cq-sweep-review dl {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: .15rem;
+  }
+
+  .cq-sweep-review dd {
+    text-align: start;
+    margin-block-end: .35rem;
+  }
+}

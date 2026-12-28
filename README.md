@@ -2,21 +2,23 @@
 
 **Try EVM payments from a browser, then integrate with your own RPC.** Give each order a fresh payment address or give each account a reusable address. Read finalized amounts, choose who pays gas, and reconcile treasury receipts from contract records or transaction receipts. Your treasury can stay offline.
 
+SelfSweep v0.4.0 is generated from the same source as [Collect Quick](https://collect.stapleport.com/#/serverless/quick). This standalone repository has everything needed to run it without the main Collect checkout.
+
 [Try an order](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=en) · [Try a fixed address](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=en) · [Try a token swap](https://stapleport-selfsweep-lab.kflc.workers.dev/?asset=TUSDT&mode=fixed&lang=en) · [Developer walkthrough](docs/flow.md) · [中文说明](#中文)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Stapleport/Stapleport_SelfSweep)
 
-The button deploys the browser app and its read-only gateway as **one Worker, on one origin**. No private key, API key, database, KV namespace or scheduled task is required. The default is Stapleport Testnet, chain `78756`. Opening a link cannot switch you to a mainnet.
+The button deploys the browser app and its read-only gateway as **one Worker, on one origin**. No private key, API key, database, KV namespace or scheduled task is required. The default is Stapleport Testnet, chain `78756`. Select and confirm a mainnet explicitly. Before signing a real payment, review the network, payer, destination, treasury, asset, amount and network fee.
 
 ## Try it on testnet
 
-1. Select **Try example** for a wallet-free read. Never transfer to the example address. Enter your own test treasury as the sweep destination. Give the payer the channel or order address shown in step 02.
-2. Choose **Address per order** with a fresh ID and 1 test USDSP due, or keep the same ID in **Fixed address · Records**. Save the ID exactly, including case, and the network, treasury and asset. The demo holds the invoice in this tab only.
-3. Simulate a payment of **1 USDSP**. Before confirming, check where the faucet sends the payment now and which treasury receives the proceeds after the sweep. Refresh after finality. The [faucet](https://faucet.stapleport.com/app/?chainId=78756) has its own availability and limits. You can also pay from your test wallet.
-4. Select **Manual wallet** for this walkthrough. Connect a permitted signer with test USDSP for gas. Click its address in the fixed header to copy it or switch networks. Refreshing restores authorized accounts without prompting or filling in the treasury. Preview **Standard** with contract storage enabled. Confirm the chain, Hub, zero transaction value, amount, fees and treasury in the plan and wallet. Keep the hash.
-5. Refresh the channel and records. Check the net amount at your treasury. A second read of the same payment must not create a second credit. For a lower-cost comparison try **Lean** on a new channel and inspect the `LeanCollect` receipt.
+1. **Set the treasury.** For a one-wallet walkthrough on testnet `78756`, connect a test wallet and use its address as the treasury. You can also enter a different treasury. The [faucet](https://faucet.stapleport.com/app/?chainId=78756) sends **1 USDSP** or **1,000 TUSDT** to the treasury, subject to limits. This only funds that address. A different payer needs its own funds.
+2. **Create a payment address.** Reuse a fixed channel ID or create a new order for 0.01 USDSP. Save the exact ID, network, asset, treasury and amount. If you choose [SP managed collection](docs/control.md#managed), register this channel and wait for acceptance **before payment**.
+3. **Pay.** Sign from the connected wallet or scan the Collect QR code with a compatible wallet. Check the network, asset and channel or order address. The QR code includes the amount for an order. Wallet payments default to 0.01 on a fixed channel and the outstanding amount on an order. The payer needs USDSP for gas, even when paying TUSDT.
+4. **Check receipt.** Save the payment hash. The page polls every four seconds for finality after wallet submission. You can also update manually. If the outcome is unclear, check the original hash before paying again.
+5. **Sweep and reconcile.** The default is a wallet-signed **Standard** sweep with contract records. Check the Hub, treasury, net proceeds and fees before signing this second transaction. An independent signer can request 1 USDSP separately for gas. Look up records by treasury alone. For **Lean**, check the `LeanCollect` receipt instead.
 
-**Try a token reimbursement.** Switch to SP Testnet · TUSDT. Simulate a 1,000 TUSDT payment. Separately request 1 USDSP for the signer’s gas. Under **My executor**, export a private Worker configuration with Lean reimbursement. Set the per-sweep native cap and share cap. [Deploy your executor](docs/executor.md), then [connect its URL](docs/control.md). Preview the sale amount, expected treasury proceeds and native reimbursement. The signer must be able to pay gas before the transaction. The faucet is rate-limited. No claim or registration happens automatically.
+**Try a token reimbursement.** Pay a new TUSDT channel from a funded wallet. Select a private executor with Lean reimbursement and set both the native amount cap and share cap. [Deploy your executor](docs/executor.md), then [connect on the same origin or at a custom URL](docs/control.md). Preview the sale amount, treasury proceeds and native reimbursement. The signer needs gas upfront.
 
 Need two separate incoming transaction hashes and a test withdrawal? Start with [the standalone testnet procedure](docs/testnet.md). It works without SelfSweep or an API account.
 
@@ -27,7 +29,7 @@ Need two separate incoming transaction hashes and a test withdrawal? Start with 
 | Direct RPC, default | Your node or a public EVM RPC. Derive and query through `eth_call`. [ABI, curl, JavaScript](docs/rpc.md) | Your wallet or your signer |
 | Same-origin Worker | Your deployed site plus `/rpc`, `/api/v1/channel` and `/api/v1/logs`. [Request and response formats](docs/gateway.md) | Your wallet. The public Worker only reads and simulates |
 | Self-hosted executor | Your RPC and a [private signing Worker](docs/executor.md), scheduled or manually triggered. Optionally [connect a gateway](docs/control.md) on the same or a separate origin | Your dedicated signer. Keep its key in the private Worker. Public-address-only dry run by default |
-| Stapleport execution | Choose **Stapleport service**, then click **Register** on the current channel before payment. Only the button submits the [registration](docs/control.md#managed) | The service, subject to channel permissions and policy |
+| Stapleport execution | [Register the current channel](docs/control.md#managed) before payment. Selecting the service alone sends nothing | The service, subject to channel permissions and policy |
 
 Keep invoice state, account mapping, finalized checkpoints and credit deduplication in your system. Neither direct reads nor manual sweeps require a hosted order API. The test faucet is an optional external request. The gateway and RPC can see public addresses and queries. Do not put customer information in channel IDs.
 
@@ -35,7 +37,7 @@ Keep invoice state, account mapping, finalized checkpoints and credit deduplicat
 
 ## Run your own copy
 
-Use Node.js 24 (minimum 22.19.0) and pnpm 11.24.0. The repository includes its two small [local packages](src/portable) and [registry](registry.json). No sibling checkout, registry synchronization or environment file is needed.
+Use Node.js 24 (minimum 22.19.0) and pnpm 11.24.0. The repository includes its [local packages](src/portable) and [registry](registry.json). No sibling checkout, registry synchronization or environment file is needed.
 
 ```sh
 git clone https://github.com/Stapleport/Stapleport_SelfSweep.git
@@ -76,7 +78,13 @@ Fork tests require Anvil on `PATH` or `ANVIL_BIN` and RPC access to the pinned h
 
 **[一单一地址](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh) · [固定地址与归集流水](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh) · [测试代币换原生币](https://stapleport-selfsweep-lab.kflc.workers.dev/?asset=TUSDT&mode=fixed&lang=zh) · [流程与接口选型](docs/flow.md)**
 
-先用 SP 测试链 `78756`。点击「查看示例」无需钱包。在第 01 区填自己的测试国库地址，保存编号，点「查询通道地址」或「生成订单地址」。在第 02 区点「模拟付款 1 USDSP」，核对本次转入的通道或订单地址、归集后入账的国库地址，再点「确认模拟付款」。刷新确认到账后，选「钱包手动归集」，连接单独的执行钱包，按需给执行钱包另领 1 USDSP 付 Gas，预览并确认普通归集，再核对国库实收和合约流水。**请勿给示例地址转账。**
+SelfSweep v0.4.0 与 [Collect 快速收款](https://collect.stapleport.com/#/serverless/quick) 由同一份源码生成。独立版无需下载 Collect 主仓。先在 SP 测试链 `78756` 用自己的测试钱包走一遍。
+
+1. **国库领币**。可手填国库地址，或直接使用已连接的钱包。水龙头按条件向国库发放 1 USDSP 或 1,000 TUSDT。领币只增加国库余额。用另一个钱包付款时，该钱包要另备付款资产和 USDSP 网络费。
+2. **生成地址**。选择固定通道或一单一地址，保存完整编号。要用 SP 代归集，先在当前通道一键登记，确认已列入服务再让付款人转入。
+3. **付款**。用钱包签名转到通道或订单地址，也可以扫码付款。Collect 二维码包含网络、币种和目标地址，订单码还带金额。固定通道的钱包直付默认 0.01，订单默认填剩余应付。**请勿给示例地址转账。**
+4. **核对到账**。保存付款哈希。钱包提交后页面每 4 秒轮询最终确认，也可手动更新。结果不明时先核对钱包记录与原哈希，避免重复付款。
+5. **归集**。默认用钱包另签一笔普通归集，核对国库实收。只填国库地址即可单独查询归集流水。独立执行钱包可另领 1 USDSP 付 Gas。
 
 - **订单型**。每单使用新编号，按已最终确认的累计收款判断待付、部分支付、付清或超付。业务端保存订单和发货状态。
 - **流水型**。同一国库与编号可重复查询通道。普通归集配合合约存储模式，直接读 `getUserLogs`。精简归集省去普通流水写入，查交易回执中的 `LeanCollect`。
@@ -87,14 +95,20 @@ Fork tests require Anvil on `PATH` or `ANVIL_BIN` and RPC access to the pinned h
 | 执行方式 | 如何使用 |
 | --- | --- |
 | [自托管执行器](docs/executor.md) | 用独立执行地址生成配置。先模拟，再把执行私钥放到自己的私有 Worker。支持定时扫描和[连接自己的网关](docs/control.md)手动触发。可选普通归集自付 Gas、精简归集自付 Gas、精简归集从收款补偿原生币。 |
-| 钱包手动归集 | 点击固定在页顶的钱包地址可复制地址或切换网络。刷新后只读取仍获授权的账号，不弹窗、不自动填写国库。普通和精简零补偿均由钱包逐笔签名付 Gas。 |
+| 钱包手动归集 | 默认普通归集写流水，也可选精简零补偿。钱包逐笔签名并支付 Gas。 |
 | [SP 代归集](docs/control.md#managed) | 选择此项不会提交。收款前在当前通道点击「登记」即可提交。服务按条件跟进新增收款，到账以链上结果为准。 |
 
-**体验补偿**时，选 SP 测试链 TUSDT，点「模拟付款 1,000 TUSDT」并核对地址后确认。执行账号可另领 1 USDSP 付首笔 Gas。选择精简归集的补偿策略，设置单次原生币上限及最高扣款比例，再预览。合约在归集交易内卖出部分 TUSDT，执行账号收到 USDSP，剩余 TUSDT 进国库。若收的是原生币则直接拆分。补偿按估气计算，与实际 Gas 开销可能有差额。
+**体验补偿**时，用钱包向新通道转入测试 TUSDT。通过同源网关或自定义地址连接私有执行器，选择精简归集的补偿策略，设置单次原生币上限及最高扣款比例，再预览。合约在归集交易内卖出部分 TUSDT，执行账号收到 USDSP，剩余 TUSDT 进国库。若收的是原生币则直接拆分。补偿按估气计算，与实际 Gas 开销可能有差额。
 
 执行账号可按需补充 Gas，只保留小额原生币，避免持有其他资产或授权。泄露风险取决于该账号的全部资产和权限。请勿将国库私钥、执行私钥或助记词填入网页。公开站不持有签名密钥。
 
-支持手动切换到 SP 正式链 USDSP、BNB Smart Chain USDT、Ethereum USDT、Base USDC 与 Arbitrum One USDC。**正式链会动用真实资产和网络费**，请核对链、合约、代币精度、授权和收款地址后再小额试用。
+正式网需手动选择并确认，支持 SP 正式链 USDSP、BNB Smart Chain USDT、Ethereum USDT、Base USDC 与 Arbitrum One USDC。**正式链会动用真实资产和网络费**，钱包直付前请在确认框和钱包中核对链、付款账号、代币、金额、转入地址和归集国库。
+
+## Source and packaging · 源码与打包
+
+The code in [site/quick](site/quick) is the Collect quick flow. [Standalone.jsx](site/Standalone.jsx) connects it to a browser wallet and the optional same-origin read gateway. The snapshot is committed here, so installation and deployment need no other repository.
+
+`site/quick` 保存 Collect 自托管快速体验的同源代码。独立版只适配导航、钱包、网络和托管入口，部署不用拉取其他仓库。改公共流程的维护者可用 `pnpm run sync:quick /path/to/quick` 更新明确列出的组件与样式。部署和安装均不执行同步。
 
 ## More examples · 更多示例
 

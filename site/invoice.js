@@ -14,7 +14,7 @@ export function newOrder() {
 
 const uint = value => typeof value === 'bigint' && value >= 0n && value <= maxUint256
 
-function units(amount, decimals) {
+export function units(amount, decimals) {
   const text = typeof amount === 'string' ? amount.trim() : ''
   if (!/^\d+(?:\.\d+)?$/.test(text)) fail('invalid-amount', 'Enter a positive decimal amount.')
   const [whole, fraction = ''] = text.split('.')

@@ -6,7 +6,7 @@ import { testnet } from './networks.js'
 
 export { CHAIN_ID, HUB, RPC, readSnapshot, readTreasuryLogs } from './chain-read.js'
 
-async function wallet(provider, method, params) {
+export async function wallet(provider, method, params) {
   if (typeof provider?.request !== 'function') fail('no-wallet', 'Open this page in a browser with an injected wallet.')
   try {
     return await provider.request(params ? { method, params } : { method })
@@ -195,7 +195,7 @@ export function createSession(network = testnet, options) {
     return checkSweep(plan)
   }
 
-  return Object.freeze({ ...reader, switchChain, prepareSweep, checkSweep, sendSweep })
+  return Object.freeze({ ...reader, switchChain, checkWallet, prepareSweep, checkSweep, sendSweep })
 }
 
 export const { switchChain, prepareSweep, checkSweep, sendSweep } = createSession()

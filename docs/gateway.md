@@ -2,7 +2,7 @@
 
 [SelfSweep](../README.md) · [直连 RPC](./rpc.md) · [私有执行器](./executor.md) · [连接执行器](./control.md) · [网关源码](../site/gateway.js)
 
-网页优先直连所选网络的 RPC。需要在同一域名下统一查询时，可用这个网关。商户后端也可直接调用。网关只读公开数据，支持归集模拟，无需 API Key、钱包连接或签名。它不保存订单、不定时扫描、不代付 Gas，也不广播交易。
+独立版可直连所选网络的 RPC，也可用同源 Worker 统一查询。商户后端也可直接调用。网关只读公开数据，支持归集模拟，无需 API Key、钱包连接或签名。它不保存订单、不定时扫描、不代付 Gas，也不广播交易。
 
 **以下示例均为只读查询。请勿向演示地址转账。** 本文接口只用客户端计算的通道路径，接入方负责保存原始编号、通道映射、历史快照和入账进度。在「SP 代归集」下点击当前通道的「登记」才会向官方服务发送原始通道编号，详见[登记范围](./control.md#managed)。
 
@@ -122,7 +122,7 @@ console.log(data.address, data.received, data.blockNumber, data.blockHash)
 
 ## 3. 国库流水 · POST /api/v1/logs
 
-沿用前面的 `BASE` 和 `TREASURY`。以下请求显式选择测试链和第 0 条起始记录。
+网页可单独查询国库流水，无需通道编号或订单地址。沿用前面的 `BASE` 和 `TREASURY`。以下请求显式选择测试链和第 0 条起始记录。
 
 ```bash
 jq -nc --arg treasury "$TREASURY" '{treasury:$treasury,chainId:78756,offset:0}' |
@@ -184,7 +184,7 @@ curl -q -fsS --max-time 15 -H 'Content-Type: application/json' \
 ## 6. 部署边界 · Deployment
 
 - **公开站与同域只读网关**使用根目录 [`wrangler.jsonc`](../wrangler.jsonc)。`pnpm run dev` 本地运行，`pnpm run deploy` 发布网页和只读接口。默认没有执行器绑定。仅托管 `pnpm run build` 生成的 `dist/` 时，网页可直连 RPC，静态文件本身不提供这些接口。
-- **浏览器钱包归集**由钱包签名并支付网络费。例如在链 56 收取 USDT，签名账号仍需持有 BNB。
+- **钱包直付和钱包归集**是两笔独立交易。付款钱包签名转入通道，归集钱包调用 Hub。各自需要原生币付 Gas，例如链 56 的 BNB。切换到同源 Worker 后，签名和广播仍由钱包完成。[钱包直付](./rpc.md#钱包直付--wallet-payment)的 ERC-20 转账预检通过钱包执行。
 - **自托管归集**由[私有执行器](./executor.md)用独立的 Gas 钱包签名，支持普通归集、精简归集和显式限额的精简补偿。定时任务可独立运行。需要网页触发时，另部署 [`wrangler.connected.jsonc`](../wrangler.connected.jsonc)，通过 Service Binding 接入[三个受令牌保护的操作](./control.md)。这些操作有独立的来源限制和授权，原有只读路由保持不变。请勿把执行私钥放到网页或网关。
 
 ## 7. 自有节点与限流 · Bring your own RPC

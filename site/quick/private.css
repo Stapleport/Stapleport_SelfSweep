@@ -1,0 +1,133 @@
+.cq-private-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cq-private {
+  color: var(--cq-ink);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.cq-private .cq-private-actions,
+.cq-private .cq-private-gas {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.cq-private a {
+  color: var(--cq-accent);
+  font-size: .8125rem;
+  text-underline-offset: .16em;
+}
+
+.cq-private-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: end;
+  gap: .75rem;
+}
+
+.cq-private-fields label {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+  font-size: .8125rem;
+  font-weight: 600;
+}
+
+.cq-private-fields .cq-field {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-weight: 400;
+}
+
+.cq-private-mode {
+  display: inline-block;
+  margin-inline-start: .5rem;
+  padding: .15rem .5rem;
+  border-radius: 1rem;
+  color: var(--cq-muted);
+  background: var(--cq-soft);
+  font-size: .75rem;
+  font-weight: 500;
+}
+
+.cq-private-signer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .4rem;
+  padding: .65rem .8rem;
+  border-radius: .75rem;
+  background: var(--cq-soft);
+}
+
+.cq-private code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-variant-numeric: tabular-nums;
+}
+
+.cq-private-gas,
+.cq-private-facts {
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cq-private-gas span,
+.cq-private-facts dt {
+  color: var(--cq-muted);
+}
+
+.cq-private-gas b {
+  color: var(--cq-ink);
+  font-weight: 600;
+}
+
+.cq-private-facts {
+  display: grid;
+  gap: .35rem;
+  margin: 0;
+}
+
+.cq-private-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .15rem .75rem;
+}
+
+.cq-private-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.cq-private-setup {
+  min-width: 0;
+  border-top: thin solid var(--cq-line);
+}
+
+.cq-private-setup > summary {
+  padding-block: .75rem .25rem;
+  color: var(--cq-accent);
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cq-private-setup[open] > summary {
+  margin-bottom: .5rem;
+}
+
+.cq-private-setup > summary:focus-visible,
+.cq-private a:focus-visible {
+  outline: .125rem solid var(--cq-accent);
+  outline-offset: .2rem;
+}

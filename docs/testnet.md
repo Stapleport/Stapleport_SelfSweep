@@ -13,20 +13,21 @@
 <a id="channel"></a>
 ## 测试通道收款 · Test a payment channel
 
-Open a [TUSDT order](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&asset=TUSDT&lang=en) or select USDSP. Enter your own test treasury. Keep the channel ID. The faucet sends the simulated payment to the channel or order address. The treasury receives the proceeds after collection. Request 1 USDSP separately for the signer’s gas. For the managed service, click **Register** on the current channel **before** paying it.
+Open a [TUSDT order](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&asset=TUSDT&lang=en) or select USDSP. Use your connected test wallet as the treasury to try the entire flow with one account. The faucet funds the treasury. Separately, sign a transfer to the channel or order address, or scan its QR code. For managed collection, register **before payment**. A separate executor can claim 1 USDSP for gas.
 
-1. 打开 [TUSDT 订单](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&asset=TUSDT&lang=zh)、[USDSP 订单](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh)或[固定地址页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh)。确认 78756、资产和合约。在第 01 区填写「国库地址」，保存完整编号，点「查询通道地址」或「生成订单地址」。**不要向「查看示例」的地址转账。** 计划使用 [SP 代归集](control.md#managed)时，先在当前通道点击「登记」，登记成功后再测试付款。
-2. 在第 02 区点「模拟付款 1 USDSP」或「模拟付款 1,000 TUSDT」。订单应收可设为同一金额。在水龙头确认框核对**本次转入的通道地址或订单地址**与**归集后入账的国库地址**，再点「确认模拟付款」。保留交易哈希，等最终确认后刷新，核对所选资产的 `received` 和 `balance`。页面还会[核对 TUSDT 回执](../site/test-payment.js)，该次交易中通道净增须为 1,000 TUSDT。若结果不明，先查原哈希和余额。
-3. 在「03 归集方式」选钱包手动归集或自托管执行器。执行账号单独领取 **1 测试 USDSP** 支付 Gas。给通道转入 TUSDT 不会给执行账号补足启动资金。仅预览时，私有执行器保留 `DRY_RUN="true"`，使用独立执行账号的公开地址。
-4. 预览普通归集时，核对国库已关闭仅事件模式、执行权限、预计协议费和净额。若自行确认并完成交易，等最终确认后核对 `Collect_token`、累计转出及国库实收。换新通道试精简归集，查 `LeanCollect` 回执。比较三种签名路径见[接入流程](flow.md#paths)。
+1. **给国库领币**。打开 [TUSDT 订单](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&asset=TUSDT&lang=zh)、[USDSP 订单](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh)或[固定通道](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh)，确认链号 78756。手填国库地址或使用已连接的测试钱包，按需领取 **1 USDSP** 或 **1,000 TUSDT**。如果国库与付款钱包不同，另给付款钱包准备资产和 USDSP 网络费。
+2. **生成地址**。保存完整编号和通道或订单地址。**请勿向示例地址转账。** 使用 [SP 代归集](control.md#managed)时，先在当前通道登记，确认已列入服务后再付款。
+3. **签名付款**。例如，测试钱包兼作国库，领到 1 USDSP 后签名转 0.01 USDSP 到固定通道，余款可付 Gas。订单默认填剩余应付金额。也可用兼容钱包扫描 Collect 二维码，核对链、币种、目标地址及订单金额后付款。
+4. **核对到账**。保存付款哈希，领币哈希不能证明订单付款。钱包提交后页面每 4 秒轮询最终确认，也可手动更新。核对 `received` 与 `balance`。对 TUSDT，[钱包直付代码](../site/wallet-payment.js)还会核对付款人和回执中通道的代币净增额。结果不明先查钱包记录和原哈希。
+5. **归集到国库**。默认由钱包签名普通归集。核对国库已关闭仅事件模式、执行权限、预计协议费和净额，再决定是否签名。最终确认后按国库查询 `Collect_token`，对照累计转出和实收。精简归集查 `LeanCollect` 回执。独立执行钱包可另领 **1 USDSP** 付 Gas。三种执行方式见[接入流程](flow.md#paths)。
 
-[网页领币逻辑](../site/faucet.js)先查询资产和余额。领取 1 USDSP 使用 `POST /v1/claim/amount`。TUSDT 通道使用 `POST https://faucet.stapleport.com/v1/claim`，只发送下面三个字段。`target` 填第 02 区的通道地址或订单地址，`asset` 填代币合约地址，发放量取水龙头配置。以下仅展示请求体。
+[网页领币逻辑](../site/faucet.js)先查询资产和余额。国库或执行钱包领取 1 USDSP 使用 `POST /v1/claim/amount`，原生币地址为零地址，`amount` 为字符串 `"1"`。国库领取 TUSDT 使用 `POST https://faucet.stapleport.com/v1/claim`，只发送下面三个字段，发放量取水龙头配置。
 
 ```json
 {
   "chainId": 78756,
   "asset": "0x7B14492FBb6Aa8ADE9BDFf6fdFe8BeF5a4a1291d",
-  "target": "<78756 通道地址或订单地址>"
+  "target": "<78756 测试国库地址>"
 }
 ```
 
@@ -35,7 +36,7 @@ Open a [TUSDT order](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=ord
 <a id="swap"></a>
 ## 自托管补偿实测 · Local swap example
 
-**网页演练。** 在自己的 TUSDT 通道选「自托管执行器 → 配置执行器 → 精简归集 · 从收款中补偿原生币」。示例可填 0.01 USDSP 和 100 基点。下载配置后按[私有部署](executor.md)保留 `DRY_RUN="true"` 和 `SCHEDULED="false"`，再[连接已有执行器](control.md)。预览时核对卖出 TUSDT 数量、净收、最低入库、执行账号收到的 USDSP 以及网络费预算。演练不签名，不能用预览证明到账。
+**网页演练。** 用钱包向自己的 TUSDT 通道付款，再为私有执行器选择精简归集并启用原生币补偿。示例可填 0.01 USDSP 和 100 基点。下载配置后按[私有部署](executor.md)保留 `DRY_RUN="true"` 和 `SCHEDULED="false"`，再[连接执行器](control.md)。预览时核对卖出 TUSDT 数量、净收、最低入库、执行账号收到的 USDSP 以及网络费预算。演练不签名，不能用预览证明到账。
 
 **本机复测。** [本地分叉脚本](../scripts/test-swap-sp-fork.mjs)使用 78756 第 2160 块的状态，校验区块哈希后启动临时 Anvil。脚本在本地从直连池买入 TUSDT，将一半转给新通道，再用独立执行账号触发带补偿的 `collectLean`。公网节点只接收读取请求。无需水龙头、私钥或部署 Worker。
 

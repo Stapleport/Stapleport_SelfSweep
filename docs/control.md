@@ -29,7 +29,7 @@ pnpm exec wrangler deploy --config wrangler.connected.jsonc
 
 ## 2. 连接网址与跨域 · Origin and CORS
 
-- 查询自己的国库和通道，选择「连接已有执行器」。网址填自己部署的 connected Worker 根地址，例如 `https://sweep.example.com`。不要加 `/api/v1/executor`、查询串或片段。页面本身由该 Worker 提供时可点「使用本站域名」。输入控制令牌并点「核对执行器」，先核对执行地址、链、授权、模式和模拟状态。
+- 在当前通道选择私有执行器。页面由自己的 connected Worker 提供时选同源连接。使用自定义地址时，填写该 Worker 的根网址，例如 `https://sweep.example.com`，不要加 `/api/v1/executor`、查询串或片段。输入控制令牌后先查询状态，核对执行地址、链、授权、模式和演练状态。
 - 默认 `CONSOLE_ORIGIN=""` 时浏览器只允许同源。若控制台另放在 `https://console.example.com`，在 connected Worker 的 `vars.CONSOLE_ORIGIN` 填这个精确来源，重新部署。只可配置一个额外来源，包含非默认端口，不带路径、尾斜杠或通配符。仅 `localhost` 和 `127.0.0.1` 可用 HTTP 本地调试。
 - 跨域预检 `OPTIONS` 允许 `POST` 及 `Authorization`、`Content-Type`，成功返回 204。后端可省略 `Origin`，所有业务请求仍须带令牌。该设置仅作用于三个控制接口，只读 POST 仍要求同源。网关不开放私有健康检查、内部调度或任意签名接口。
 - 自建前端须提供 [`/executor-transport.js`](../site/executor-transport.js) 并允许同源 Web Worker，参考 [CSP 配置](../site/_headers)。客户端拒绝重定向，不携带 Cookie，状态和预览超时 30 秒，提交超时 60 秒。
@@ -109,7 +109,7 @@ export async function inspect({ base, accessToken, treasury, order, expectedAcco
 <a id="managed"></a>
 ## 5. SP 代归集单独登记 · Managed collection
 
-选择 [SP 代归集](../site/managed.js)不会自动提交。收款前核对当前通道，点击「登记」直接提交，无二次弹窗。页面和服务端自动核验网络与地址。国库是归集目的地，请将通道地址或订单地址提供给付款方。避免多个执行方同时处理同一通道。
+**先登记，再转入。** 选择 [SP 代归集](../site/managed.js)不会自动提交。核对当前通道，点击「登记」直接提交。页面和服务端自动核验网络与地址。确认已列入服务后，再把通道或订单二维码交给付款方，或用钱包直付。水龙头给国库领币不产生通道收款。避免多个执行方同时处理同一通道。
 
 登记要求 `collectAuth` 为零地址，通道编号为 4 至 40 个英文字母、数字、下划线或连字符，不能是 `0x` 开头的十六进制串。网页通过官方 `GET /v1/chains?project=imputations` 核对已启用的网络、Hub 和资产，随后向官方 `POST /v1/orders` 提交 `kind="channel"`、`chain_id`、`treasury`、`channel` **原始编号**和 `token` 资产地址。此流程不需要控制令牌、钱包连接或私钥。
 
