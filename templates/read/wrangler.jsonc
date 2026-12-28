@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": [
+    "global_fetch_strictly_public"
+  ],
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "name": "collect-read",
+  "main": "index.js",
+  "workers_dev": true
+}

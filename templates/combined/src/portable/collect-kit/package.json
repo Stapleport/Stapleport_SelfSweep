@@ -1,0 +1,11 @@
+{
+  "name": "@stapleport/collect-kit",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js",
+  "sideEffects": false,
+  "peerDependencies": {
+    "viem": "^2.58.13"
+  }
+}
