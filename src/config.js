@@ -1,7 +1,13 @@
 import { NATIVE, rangeOrders } from './lib/imputations.js';
 import { parseCsvList, isAddress, bigIntVar, lockMsFromEnv } from '@stapleport/worker-kit';
+import { isAddress as isEvmAddress, zeroAddress } from 'viem';
 
 export { parseCsvList, isAddress };
+
+export function walletAddress(value) {
+  const address = typeof value === 'string' ? value.trim() : '';
+  return address !== zeroAddress && isEvmAddress(address) ? address.toLowerCase() : null;
+}
 
 export function parseMinSweep(jsonStr, strict = false) {
   const fallback = strict ? new Map() : new Map([[NATIVE, '0.01']]);
@@ -36,7 +42,7 @@ export function humanToRaw(human, decimals) {
 }
 
 export function resolveOrders(env) {
-  const explicit = parseCsvList(env.CHANNEL_ORDERS);
+  const explicit = [...new Set(String(env.CHANNEL_ORDERS ?? '').split(',').map(order => order.trim()).filter(Boolean))];
   if (explicit.length) return { orders: explicit, source: 'orders' };
   const secret = String(env.CHANNEL_SECRET ?? '').trim();
   if (!secret) return { orders: [], source: 'none' };
@@ -47,10 +53,9 @@ export function resolveOrders(env) {
 }
 
 export function loadConfig(env) {
-  const treasury = isAddress(env.TREASURY) ? String(env.TREASURY).trim().toLowerCase() : null;
   const minSweep = parseMinSweep(env.MIN_SWEEP);
   return {
-    treasury,
+    treasury: walletAddress(env.TREASURY),
     chainIds: [...new Set(parseCsvList(env.CHAIN_IDS ?? '31337'))],
     forChain(chainId) {
       const raw = env['MIN_SWEEP_' + chainId];
@@ -65,7 +70,7 @@ export function loadConfig(env) {
     maxPerTick: Math.max(1, Number(env.MAX_TX_PER_TICK ?? 1) | 0),
     gasReserveX: Math.max(1, Number(env.WALLET_GAS_RESERVE_X ?? 3) | 0),
     defaultGas: bigIntVar(env.DEFAULT_GAS, 600000n),
-    dryRun: String(env.DRY_RUN ?? 'false') === 'true',
+    dryRun: String(env.DRY_RUN ?? '') !== 'false',
     webhookUrl: String(env.WEBHOOK_URL ?? '').trim() || null,
     lockMs: lockMsFromEnv(env),
     rpcUrl: (chainId) => String(env[`RPC_URL_${chainId}`] ?? '').trim() || null,

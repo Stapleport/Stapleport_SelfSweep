@@ -244,27 +244,17 @@
     {
       "inputs": [
         {
-          "internalType": "address",
-          "name": "treasury",
-          "type": "address"
+          "internalType": "bytes4",
+          "name": "sel",
+          "type": "bytes4"
         }
       ],
-      "name": "fee_state",
+      "name": "logicOf",
       "outputs": [
         {
-          "internalType": "bool",
-          "name": "exempt",
-          "type": "bool"
-        },
-        {
-          "internalType": "uint32",
-          "name": "collectCount",
-          "type": "uint32"
-        },
-        {
-          "internalType": "uint32",
-          "name": "paidCount",
-          "type": "uint32"
+          "internalType": "address",
+          "name": "",
+          "type": "address"
         }
       ],
       "stateMutability": "view",
@@ -273,39 +263,86 @@
     {
       "inputs": [
         {
-          "components": [
-            {
-              "internalType": "address",
-              "name": "treasury",
-              "type": "address"
-            },
-            {
-              "components": [
-                {
-                  "internalType": "address",
-                  "name": "token",
-                  "type": "address"
-                },
-                {
-                  "internalType": "bytes32[]",
-                  "name": "paths",
-                  "type": "bytes32[]"
-                }
-              ],
-              "internalType": "struct collect_writer.s_tokentask[]",
-              "name": "tokentasks",
-              "type": "tuple[]"
-            }
-          ],
-          "internalType": "struct collect_writer.s_imputationinfo",
-          "name": "imputationinfo",
-          "type": "tuple"
+          "internalType": "address",
+          "name": "treasury",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes32[]",
+          "name": "paths",
+          "type": "bytes32[]"
+        },
+        {
+          "internalType": "uint256",
+          "name": "gasAdvance",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "minOut",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "deadline",
+          "type": "uint256"
         }
       ],
-      "name": "imputationall",
+      "name": "collectLean",
       "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "treasury",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "swept",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "paidOut",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "helperEth",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32[]",
+          "name": "paths",
+          "type": "bytes32[]"
+        }
+      ],
+      "name": "LeanCollect",
+      "type": "event"
     }
-  ]
+  ],
+  "leanSelector": "0xd8af2e8f",
+  "leanGasAdvance": "0",
+  "leanEvent": "LeanCollect"
 }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { decodeFunctionData, keccak256, stringToBytes, zeroAddress } from 'viem'
 import { database, quote, run, units } from './shop.mjs'
+import { readCollect } from './collect.mjs'
 import config from './collect.json' with { type: 'json' }
 
 import { rates, replay, sample as env, simulatedChain } from './demo.mjs'
@@ -113,7 +114,7 @@ test('malformed row and deployment checks', async t => {
   await assert.rejects(go(create),/Wrong deployment/)
 })
 
-test('operator gate, ABI, fee truncation per component and exemption', async t => {
+test('operator gate, ABI, zero protocol fee and both previews agree', async t => {
   const {go,state} = fixture(t)
   const o = await go(create)
   state.auth = '0x' + '33'.repeat(20)
@@ -123,10 +124,47 @@ test('operator gate, ABI, fee truncation per component and exemption', async t =
   const {preview:p} = await go(preview)
   assert.equal(state.call.data,p.unsigned.data)
   const {functionName,args} = decodeFunctionData({abi:config.abi,data:p.unsigned.data})
-  assert.equal(functionName,'imputationall')
-  assert.deepEqual(args,[{treasury:env.TREASURY,tokentasks:[{token:config.token,paths:[o.path]}]}])
-  assert.equal(p.protocolFee,2n)
+  assert.equal(functionName,'collectLean')
+  assert.equal(args[3],0n)
+  assert.equal(args[4],0n)
+  assert.equal(args[5],0n)
+  assert.deepEqual(args.slice(0,3),[env.TREASURY,config.token,[o.path]])
+  assert.equal(p.protocolFee,0n)
+  assert.equal(p.netBeforeGas,100n)
   const gross = BigInt(units('100'))
-  assert.equal(quote(gross,false,rates).netBeforeGas,BigInt(units('97')))
+  assert.equal(quote(gross,false,rates).netBeforeGas,gross)
   assert.equal(quote(gross,true,rates).netBeforeGas,gross)
+  state.leanLogic = zeroAddress
+  await assert.rejects(go(preview),/not registered/)
+})
+
+test('collect.mjs --preview uses the same unsigned lean calldata', async () => {
+  const { state, client } = simulatedChain()
+  const db = database(':memory:')
+  const rpcClient = {
+    ...client,
+    async getChainId() { return 56 },
+    async getBlockNumber() { return state.number },
+    async readContract({ functionName, args, blockNumber }) {
+      if (functionName === 'logicOf') return state.leanLogic
+      if (functionName === 'decimals') return config.decimals
+      return client.readContract({ functionName, args, blockNumber })
+    },
+  }
+  const channel = 'lean-preview-channel'
+  const order = await run(db, rpcClient, ['create', 'id', '0.000000000000000100', '60'], env)
+  const saved = db.prepare('SELECT channel FROM orders WHERE id=?').get('id')
+  state.number++
+  state.balance = BigInt(units('100'))
+  const opts = { ...env, CHANNEL: saved.channel, RPC_URL: 'https://bsc-dataseed.bnbchain.org' }
+  const checked = await readCollect(opts, env.OPERATOR, rpcClient)
+  const shop = await run(db, rpcClient, preview, env)
+  db.close()
+
+  assert.equal(order.id, 'id')
+  assert.equal(checked.preview.protocolFee, '0')
+  assert.equal(checked.preview.netBeforeGas, String(state.balance))
+  assert.deepEqual(checked.preview.unsigned, shop.preview.unsigned)
+  assert.equal(checked.preview.simulation, 'passed')
+  assert.equal(state.call.data, shop.preview.unsigned.data)
 })

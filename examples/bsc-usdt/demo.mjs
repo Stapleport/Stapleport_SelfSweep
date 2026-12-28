@@ -9,13 +9,13 @@ export const sample = {
 }
 
 export const rates = {
-  owner_fee: 5n * 10n ** 15n,
-  helper_fee: 15n * 10n ** 15n,
-  affiliate_fee: 10n ** 16n,
+  owner_fee: 0n,
+  helper_fee: 0n,
+  affiliate_fee: 0n,
 }
 
 export function simulatedChain() {
-  const state = { balance: 0n, paid_total: 0n, number: 8n, timestamp: 100n, auth: zeroAddress }
+  const state = { balance: 0n, paid_total: 0n, number: 8n, timestamp: 100n, auth: zeroAddress, leanLogic: '0x' + '33'.repeat(20) }
   const wallet = path => getAddress('0x' + path.slice(-40))
   const client = {
     async getBlock({ blockNumber, blockTag }) {
@@ -31,6 +31,7 @@ export function simulatedChain() {
       switch (functionName) {
         case 'decimals': return state.decimals ?? 18
         case 'Stapleport_version': return state.version ?? 1n
+        case 'logicOf': return state.leanLogic
         case 'getwalletadd': return wallet(args[1])
         case 'gettokensreceiveds': {
           if (state.fail) throw Error('RPC unavailable')
@@ -41,7 +42,6 @@ export function simulatedChain() {
           return [{ accountinfos: [row], total_received: received }]
         }
         case 'treasury_settings': return { collect_auth: state.auth }
-        case 'fee_state': return [false]
         case 'systeminfo': return rates
         default: throw Error('Unknown method')
       }

@@ -1,9 +1,8 @@
-import { maxGasPriceWei as chainGasCap } from '@stapleport/collect-kit';
-import { privateKeyToAccount } from 'viem/accounts';
-import { encodeFunctionData, decodeFunctionResult, formatUnits } from 'viem';
+import { maxGasPriceWei as chainGasCap, isV3Candidate, isEurcV3 } from '@stapleport/collect-kit';
+import { decodeFunctionResult, encodeFunctionData, formatUnits, zeroAddress } from 'viem';
 import registry from '../registry.json' with { type: 'json' };
 import { rpc, fmtNative } from './lib/rpc.js';
-import { callView, encodeImputationall } from './lib/tx.js';
+import { callView, encodeCollectLean, LEAN_SELECTOR, checkLeanImplementation } from './lib/tx.js';
 import {
   NATIVE,
   isNative,
@@ -17,8 +16,6 @@ import {
   effectiveGasPrice,
   gasReserveOk,
   qualifyPaths,
-  parseSystemInfo,
-  netAfterFees,
   parseCsvList,
 } from '@stapleport/worker-kit';
 
@@ -58,19 +55,166 @@ export function validateChannelSecret(env) {
   return null;
 }
 
-export async function sweepChain(env, cfg, wallet, chainId) {
+export function isV3OnlyToken(chainId, token) {
+  if (isNative(token)) return false;
+  return isV3Candidate(chainId, { address: token }) || isEurcV3(chainId, token);
+}
+
+export function buildLeanGroups(cfg, chainId, chain, qualifying) {
+  const groups = [];
+  for (const [token, q] of qualifying) {
+    if (isV3OnlyToken(chainId, token)) {
+      console.log(`[selfsweep] 链 ${chainId} token=${token} 仅 V3 池可归集，collectLean 零垫付入口不适用，停该币`);
+      continue;
+    }
+    const paths = [...new Set(q.paths.map((p) => String(p).toLowerCase()))];
+    groups.push({
+      chainId: Number(chainId),
+      hub: chain.imputations.toLowerCase(),
+      treasury: cfg.treasury.toLowerCase(),
+      token: String(token).toLowerCase(),
+      paths,
+      total: q.total,
+    });
+  }
+  return groups;
+}
+
+export function groupKey(g) {
+  return `${g.chainId}:${g.hub}:${g.treasury}:${g.token}`;
+}
+
+export async function preflightLeanGroup(env, cfg, chain, wallet, group, decimals) {
+  const { rpcUrl, imputations } = chain;
+  const chainIdHex = await rpc(rpcUrl, 'eth_chainId', []);
+  if (!/^0x[0-9a-f]+$/i.test(chainIdHex) || Number(chainIdHex) !== Number(group.chainId)) {
+    return { ok: false, status: 'chain_mismatch', reason: `RPC 链号 ${chainIdHex} 与 ${group.chainId} 不符` };
+  }
+  const logic = await checkLeanImplementation(rpcUrl, imputations).catch(() => zeroAddress);
+  if (!logic || logic.toLowerCase() === zeroAddress) {
+    return { ok: false, status: 'implementation_unverified', reason: `collectLean(${LEAN_SELECTOR}) 未在该 Hub 注册，请升级该链 Hub 后重试；禁止回退收费接口` };
+  }
+  const [{ collect_auth }, gasPriceHex] = await Promise.all([
+    callView(rpcUrl, imputations, 'treasury_settings', [group.treasury]),
+    rpc(rpcUrl, 'eth_gasPrice', []),
+  ]);
+  const auth = typeof collect_auth === 'string' ? collect_auth.toLowerCase() : null;
+  const executor = wallet.address.toLowerCase();
+  if (!auth || (auth !== zeroAddress && auth !== executor && executor !== group.treasury)) {
+    return { ok: false, status: 'auth_denied', reason: `热钱包 ${wallet.address} 未获该国库归集授权（collect_auth=${auth}）` };
+  }
+  const gasPrice = effectiveGasPrice(gasPriceHex);
+  const maxGasPriceWei = chainGasCap(env, group.chainId);
+  if (gasPrice > maxGasPriceWei) {
+    return { ok: false, status: 'gas_price_cap', reason: `gasPrice ${gasPrice} wei 超过上限 ${maxGasPriceWei} wei（MAX_GAS_PRICE_WEI）` };
+  }
+  const data = encodeCollectLean(group.treasury, group.token, group.paths);
+  const pre = await gasPrecheck({
+    rpcCall: (method, params) => rpc(rpcUrl, method, params),
+    tx: { from: wallet.address, to: imputations, data, value: '0x0' },
+    defaultGas: cfg.defaultGas,
+  });
+  if (pre.source === 'fallback' && !pre.simulate?.ok) {
+    return {
+      ok: false,
+      status: 'simulate_revert',
+      reason: `estimateGas 失败且 eth_call 模拟 revert（${pre.simulate?.error?.message ?? pre.estimateError?.message ?? '无数据'}）；检查授权、路由与余额，禁止回退收费接口`,
+    };
+  }
+  const gas = pre.gas;
+  const cost = gas * gasPrice;
+  if (isNative(group.token)) {
+    const profit = profitCheckNet({ netNative: group.total, gasUnits: gas, gasPriceWei: gasPrice, bufferX10: cfg.bufferX10 });
+    if (!profit.ok) {
+      return {
+        ok: false,
+        status: 'unprofitable',
+        reason: `可归集额 ${formatUnits(group.total, decimals)} 低于 gas 需 ${fmtNative(profit.requiredNative)}（含 ×${cfg.bufferX10 / 10} 缓冲）`,
+      };
+    }
+  }
+  const walletBal = BigInt(await rpc(rpcUrl, 'eth_getBalance', [wallet.address, 'latest']));
+  if (!gasReserveOk(walletBal, cost, cfg.gasReserveX)) {
+    return {
+      ok: false,
+      status: 'gas_reserve',
+      reason: `热钱包余额 ${fmtNative(walletBal)} 不足（需 gas≈${fmtNative(cost)} × ${cfg.gasReserveX} 倍预留），请充值`,
+    };
+  }
+  return { ok: true, data, gas, gasPrice, cost, pre, decimals, summary: formatUnits(group.total, decimals) };
+}
+
+export async function sweepGroup(env, cfg, wallet, group, decimals) {
+  const { rpcUrl, imputations } = resolveChain(cfg, group.chainId);
+  const preflight = await preflightLeanGroup(env, cfg, { rpcUrl, imputations }, wallet, group, decimals);
+  if (!preflight.ok) return { status: preflight.status, reason: preflight.reason, group, sent: [] };
+  const { data, gas, gasPrice, cost, summary } = preflight;
+  if (cfg.dryRun !== false || String(env.DRY_RUN) !== 'false') {
+    console.log(`[selfsweep][dry-run] chain=${group.chainId} 将归集 ${summary} token=${group.token} paths=${group.paths.length}，gas≈${gas} 成本≈${fmtNative(cost)}，垫付=0 —— 未签名未广播`);
+    return { status: 'dry_run', group, sent: [], gas, cost };
+  }
+  if (typeof wallet.signTransaction !== 'function') {
+    return { status: 'signer_missing', reason: '真实归集需要执行钱包签名', group, sent: [] };
+  }
+  const [pendingHex, latestHex] = await Promise.all([
+    rpc(rpcUrl, 'eth_getTransactionCount', [wallet.address, 'pending']),
+    rpc(rpcUrl, 'eth_getTransactionCount', [wallet.address, 'latest']),
+  ]);
+  const pendingNonce = BigInt(pendingHex);
+  const latestNonce = BigInt(latestHex);
+  if (pendingNonce !== latestNonce) {
+    return {
+      status: 'nonce_mismatch',
+      reason: `nonce 不一致（pending=${pendingNonce} latest=${latestNonce}）——存在未决交易，本轮不抢发`,
+      group,
+      sent: [],
+    };
+  }
+  const rawTx = await wallet.signTransaction({
+    type: 'legacy',
+    chainId: Number(group.chainId),
+    nonce: Number(pendingNonce),
+    gas,
+    gasPrice,
+    to: imputations,
+    value: 0n,
+    data,
+  });
+  const txHash = await rpc(rpcUrl, 'eth_sendRawTransaction', [rawTx]);
+  console.log(`[selfsweep] 已广播 chain=${group.chainId} tx=${txHash} token=${group.token} ${summary} 成本≈${fmtNative(cost)}`);
+  return {
+    status: 'swept',
+    group,
+    sent: [
+      {
+        chainId: Number(group.chainId),
+        treasury: group.treasury,
+        tokens: [group.token],
+        paths: group.paths,
+        totalByToken: { [group.token]: group.total.toString() },
+        hub: imputations,
+        gasAdvance: '0',
+        tx: txHash,
+        gasCostNative: cost.toString(),
+        at: Date.now(),
+      },
+    ],
+  };
+}
+
+export async function sweepChain(env, cfg, wallet, chainId, options = {}) {
   const secretErr = validateChannelSecret(env);
   if (secretErr) {
     console.log(`[selfsweep] 通道配置校验未过：${secretErr} —— 跳过归集`);
-    return [];
+    return { status: 'no_channel_secret', qualifying: [], sent: [], groups: [], errors: [] };
   }
   const chain = resolveChain(cfg, chainId);
   if (!chain) {
     console.log(`[selfsweep] 链 ${chainId} 缺 rpc/imputations（registry 无此链且未设覆盖变量），跳过`);
-    return [];
+    return { status: 'no_chain', qualifying: [], sent: [], groups: [], errors: [] };
   }
   const { rpcUrl, imputations } = chain;
-  if (!cfg.orders.length) return [];
+  if (!cfg.orders.length) return { status: 'no_orders', qualifying: [], sent: [], groups: [], errors: [] };
 
   const paths = cfg.orders.map(orderToPath);
   const tokensToQuery = [NATIVE, ...cfg.tokens];
@@ -94,92 +238,39 @@ export async function sweepChain(env, cfg, wallet, chainId) {
     }
   }
   const qualifying = qualifyPaths({ paths, balances, thresholds });
-  if (!qualifying.size) return [];
+  const qualifyingSummary = [...qualifying.entries()].map(([token, q]) => ({
+    token,
+    channels: q.paths.length,
+    total: q.total.toString(),
+  }));
+  if (!qualifying.size) return { status: 'below_threshold', qualifying: [], sent: [], groups: [], errors: [] };
 
-  const info = await callView(rpcUrl, imputations, 'systeminfo', []);
-  const { feeSumX18 } = parseSystemInfo(info);
-
-  const tokenTasks = [...qualifying.entries()].map(([token, q]) => ({ token, paths: q.paths }));
-  const data = encodeImputationall(cfg.treasury, tokenTasks);
-
-  const gasPrice = effectiveGasPrice(await rpc(rpcUrl, 'eth_gasPrice', []));
-  const maxGasPriceWei = chainGasCap(env, chainId);
-  if (gasPrice > maxGasPriceWei) {
-    console.log(`[selfsweep] 链 ${chainId} gasPrice ${gasPrice} wei 超过上限 ${maxGasPriceWei} wei（MAX_GAS_PRICE_WEI），本轮不发`);
-    return [];
+  const groups = buildLeanGroups(cfg, chainId, chain, qualifying);
+  const maxTx = Math.max(1, Number(options.maxTx ?? cfg.maxPerTick ?? 1) | 0);
+  const cursor = Number(options.cursor ?? 0) | 0;
+  const ordered = options.rotate
+    ? [...groups.slice(cursor % Math.max(1, groups.length)), ...groups.slice(0, cursor % Math.max(1, groups.length))]
+    : groups;
+  const batch = ordered.slice(0, maxTx);
+  const sent = [];
+  const errors = [];
+  const attempted = [];
+  let status = 'no_group';
+  for (const group of batch) {
+    const outcome = await sweepGroup(env, cfg, wallet, group, precisions.get(group.token));
+    attempted.push({ token: group.token, status: outcome.status, reason: outcome.reason });
+    status = outcome.status;
+    if (outcome.sent.length) sent.push(...outcome.sent);
+    else if (outcome.reason) errors.push({ token: group.token, status: outcome.status, reason: outcome.reason });
   }
-  const pre = await gasPrecheck({
-    rpcCall: (method, params) => rpc(rpcUrl, method, params),
-    tx: { from: wallet.address, to: imputations, data },
-    defaultGas: cfg.defaultGas,
-  });
-  const gas = pre.gas;
-  if (pre.source === 'fallback') {
-    if (!pre.simulate?.ok) {
-      console.log(`[selfsweep] 链 ${chainId} estimateGas 失败（${pre.estimateError.message}）且 eth_call 模拟 revert（${pre.simulate?.error?.message ?? '无数据'}）——若你 set_collect_auth 收紧了授权，记得把热钱包 ${wallet.address} 加入授权名单`);
-      return [];
-    }
-    console.log(`[selfsweep] 链 ${chainId} estimateGas 失败（${pre.estimateError.message}），eth_call 模拟通过——回落 defaultGas=${gas}（联盟链估 gas 假阴性坑）`);
-  }
-
-  const nativeTotal = qualifying.get(NATIVE)?.total ?? null;
-  if (nativeTotal !== null) {
-    const netNative = netAfterFees(nativeTotal, feeSumX18);
-    const profit = profitCheckNet({ netNative, gasUnits: gas, gasPriceWei: gasPrice, bufferX10: cfg.bufferX10 });
-    if (!profit.ok) {
-      console.log(`[selfsweep] 链 ${chainId} 原生币不划算：净额 ${fmtNative(netNative)} < gas 需 ${fmtNative(profit.requiredNative)}，本轮放弃`);
-      return [];
-    }
-  }
-
-  const cost = gas * gasPrice;
-  const walletBal = BigInt(await rpc(rpcUrl, 'eth_getBalance', [wallet.address, 'latest']));
-  if (!gasReserveOk(walletBal, cost, cfg.gasReserveX)) {
-    console.log(`[selfsweep] 链 ${chainId} 热钱包余额 ${fmtNative(walletBal)} 不足（本单 gas≈${fmtNative(cost)} × ${cfg.gasReserveX} 倍预留），请充值`);
-    return [];
-  }
-
-  const summary = [...qualifying.entries()]
-    .map(([t, q]) => `${isNative(t) ? 'native' : `${t.slice(0, 8)}…`}:${formatUnits(q.total, precisions.get(t))}×${q.paths.length}path`)
-    .join(' ');
-  if (cfg.dryRun) {
-    console.log(`[selfsweep][dry-run] chain=${chainId} 将归集 ${summary}，gas≈${gas} 成本≈${fmtNative(cost)} —— 未广播`);
-    return [];
-  }
-
-  const [pendingHex, latestHex] = await Promise.all([
-    rpc(rpcUrl, 'eth_getTransactionCount', [wallet.address, 'pending']),
-    rpc(rpcUrl, 'eth_getTransactionCount', [wallet.address, 'latest']),
-  ]);
-  const pendingNonce = BigInt(pendingHex);
-  const latestNonce = BigInt(latestHex);
-  if (pendingNonce !== latestNonce) {
-    console.log(`[selfsweep] 链 ${chainId} nonce 不一致（pending=${pendingNonce} latest=${latestNonce}）——拒采信，本轮不发`);
-    return [];
-  }
-  const nonce = pendingNonce;
-  const rawTx = await wallet.signTransaction({
-    type: 'legacy',
-    chainId: Number(chainId),
-    nonce: Number(nonce),
-    gas,
-    gasPrice,
-    to: imputations,
-    value: 0n,
-    data,
-  });
-  const txHash = await rpc(rpcUrl, 'eth_sendRawTransaction', [rawTx]);
-  console.log(`[selfsweep] 已广播 chain=${chainId} tx=${txHash} ${summary} 成本≈${fmtNative(cost)}`);
-  return [
-    {
-      chainId: Number(chainId),
-      treasury: cfg.treasury,
-      tokens: [...qualifying.keys()],
-      paths: [...qualifying.values()].flatMap((q) => q.paths),
-      totalByToken: Object.fromEntries([...qualifying.entries()].map(([t, q]) => [t, q.total.toString()])),
-      tx: txHash,
-      gasCostNative: cost.toString(),
-      at: Date.now(),
-    },
-  ];
+  if (sent.length && errors.length) status = 'partial_sent';
+  return {
+    status,
+    qualifying: qualifyingSummary,
+    sent,
+    groups: attempted,
+    errors,
+    nextCursor: (cursor + batch.length) % Math.max(1, groups.length),
+    totalGroups: groups.length,
+  };
 }

@@ -1,24 +1,36 @@
 {
   "name": "stapleport-selfsweep",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Stapleport 自托管归集 Worker：只用 Imputations 合约，cron 自动监控到账→阈值判定→imputationall 归集→webhook 通知。零后端依赖（无 API/Manager/Supabase）。",
+  "description": "EVM order and fixed-address payments, read-only gateway and optional self-hosted sweeps",
   "scripts": {
-    "dev": "wrangler dev --test-scheduled",
+    "dev": "wrangler dev",
+    "build": "node scripts/build-site.mjs",
     "deploy": "wrangler deploy",
+    "dev:sweep": "wrangler dev --config wrangler.sweep.jsonc --test-scheduled",
+    "deploy:sweep": "wrangler deploy --config wrangler.sweep.jsonc",
     "test": "node --test test/*.test.mjs",
+    "test:examples": "node --test examples/bsc-usdt/*.test.mjs",
+    "test:markets": "node scripts/check-markets.mjs",
+    "test:sp": "node scripts/check-testnet.mjs",
+    "test:fork": "node scripts/test-fork.mjs",
+    "test:fork:bsc": "node scripts/test-market-fork.mjs",
+    "test:fork:base": "node scripts/test-market-fork.mjs 8453",
     "sync-registry": "node scripts/sync-registry.mjs"
   },
   "dependencies": {
-    "@stapleport/collect-kit": "file:../Stapleport_Collect_kit",
-    "@stapleport/worker-kit": "file:../../Stapleport_worker/Stapleport_WorkerKit",
-    "viem": "^2.21.0"
+    "@stapleport/collect-kit": "file:./src/portable/collect-kit",
+    "@stapleport/worker-kit": "file:./src/portable/worker-kit",
+    "viem": "2.58.15"
   },
   "devDependencies": {
-    "wrangler": "^4.160.1"
+    "esbuild": "0.28.2",
+    "wrangler": "4.177.0"
   },
   "engines": {
-    "node": ">=20"
-  }
+    "node": ">=22.19.0"
+  },
+  "license": "MIT",
+  "packageManager": "pnpm@11.24.0"
 }

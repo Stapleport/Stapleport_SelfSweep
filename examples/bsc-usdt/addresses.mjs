@@ -1,4 +1,3 @@
-// Public demonstration inputs only. Never pay any address from this experiment.
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { createPublicClient, http, isAddress, keccak256, stringToBytes, zeroAddress } from 'viem';

@@ -35,6 +35,8 @@ test('resolveOrders：显式 csv 优先，号段含端点且有上限', () => {
   const a = resolveOrders({ CHANNEL_ORDERS: 'shop-000001, shop-000002' });
   assert.deepEqual(a.orders, ['shop-000001', 'shop-000002']);
 
+  assert.deepEqual(resolveOrders({ CHANNEL_ORDERS: 'Demo-01, demo-01,Demo-01, ' }).orders, ['Demo-01', 'demo-01']);
+
   const b = resolveOrders({ CHANNEL_SECRET: 'demo', CHANNEL_FROM: '3', CHANNEL_TO: '5' });
   assert.deepEqual(b.orders, ['demo-000003', 'demo-000004', 'demo-000005']);
 
@@ -59,12 +61,28 @@ test('loadConfig：空串回落 + treasury 归一化', () => {
   assert.equal(cfg.imputations('31337'), '0x528749edd316c3734680889982B278A83b07EB29');
   assert.equal(cfg.imputations('999'), null);
   assert.equal(cfg.bufferX10, 12);
-  assert.equal(cfg.dryRun, false);
+  assert.equal(cfg.dryRun, true);
+  assert.equal(loadConfig({ DRY_RUN: 'off' }).dryRun, true);
+  assert.equal(loadConfig({ DRY_RUN: 'false' }).dryRun, false);
   assert.equal(cfg.webhookUrl, null);
 
   assert.equal(loadConfig({ TREASURY: '' }).treasury, null);
   assert.equal(loadConfig({ TREASURY: '0x123' }).treasury, null);
   assert.equal(isAddress(good), true);
+});
+
+test('treasury parsing checks the original checksum and rejects zero without changing native token handling', () => {
+  const good = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+  const badChecksum = good.replace('C5', 'c5');
+  for (const DRY_RUN of ['true', 'false']) {
+    for (const TREASURY of [good.toLowerCase(), ` ${good} `]) {
+      assert.equal(loadConfig({ TREASURY, DRY_RUN }).treasury, good.toLowerCase());
+    }
+    for (const TREASURY of [NATIVE, '0x' + 'gg'.repeat(20), badChecksum, [good]]) {
+      assert.equal(loadConfig({ TREASURY, DRY_RUN }).treasury, null);
+    }
+  }
+  assert.equal(parseMinSweep(JSON.stringify({ [NATIVE]: '1' }), true).get(NATIVE), '1');
 });
 
 test('chain-specific thresholds override global tokens without leaking into other networks', () => {

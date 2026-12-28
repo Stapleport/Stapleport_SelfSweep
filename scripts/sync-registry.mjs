@@ -1,18 +1,32 @@
 #!/usr/bin/env node
 
-import { readFileSync, writeFileSync, renameSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, "..");
-const TARGET = resolve(ROOT, "registry.json");
+const SP_LEAN_CHAINS = ["78756", "78753"];
+const DEFAULT_LEAN_CHAINS = ["56", "1", "8453", "42161", "31339", "31341", ...SP_LEAN_CHAINS].join(",");
+const AUTHORITATIVE_ABI_CHAINS = ["56", "31339"];
+const LEAN_ABI_ENTRIES = ["collectLean", "LeanCollect", "logicOf"];
+const TRACKED_KEYS = [
+  "Imputations", "USDT", "USDC", "EURC", "WBNB", "PancakeRouter",
+  "SwapRouter", "WETH9", "Test_usdt", "PancakeFactory", "SwapFactory",
+];
+
+function targetPath() {
+  const p = process.env.SELF_SWEEP_REGISTRY ?? "registry.json";
+  return isAbsolute(p) ? p : resolve(ROOT, p);
+}
 
 function allJsonPath() {
-  return (
-    process.env.HARDHAT_ALL_JSON ??
-    join(here, "..", "..", "..", "Stapleport_hardhat", "deployments", "all.json")
-  );
+  const source = process.env.HARDHAT_ALL_JSON ??
+    join(here, "..", "..", "..", "Stapleport_hardhat", "deployments", "all.json");
+  if (!existsSync(source)) {
+    throw new Error("Set HARDHAT_ALL_JSON to an existing deployment export (all.json) for optional registry maintenance.");
+  }
+  return source;
 }
 
 function notice(msg) {
@@ -60,6 +74,7 @@ function readJson(path, label) {
 }
 
 function syncFromAllJson() {
+  const TARGET = targetPath();
   const all = readJson(allJsonPath(), "deployments/all.json");
   const current = readJson(TARGET, "current registry.json");
 
@@ -69,7 +84,14 @@ function syncFromAllJson() {
   const archiveChains = Object.keys(current.chains ?? {});
   if (!archiveChains.length) throw new Error("current registry.json has no chains — refusing to guess");
 
-  for (const chainId of archiveChains) {
+  const leanChainList = (process.env.SELF_SWEEP_SYNC_CHAINS || DEFAULT_LEAN_CHAINS)
+    .split(",")
+    .map((s) => s.trim())
+    .filter((c) => /^\d+$/.test(c));
+  const leanChains = [...new Set(leanChainList)];
+  const knownChains = [...new Set([...archiveChains, ...leanChains])];
+
+  for (const chainId of knownChains) {
     if (!all[chainId]) {
       throw new Error(
         `archived chain ${chainId} is missing from all.json ` +
@@ -78,10 +100,26 @@ function syncFromAllJson() {
     }
   }
 
-  const extraChains = allChains.filter((c) => !archiveChains.includes(c));
+  const missingHubs = knownChains.filter((c) => !all[c]?.Imputations?.address);
+  if (missingHubs.length) {
+    throw new Error(
+      `Imputations address missing in all.json for chain(s) ${missingHubs.join(", ")} ` +
+      `— refusing to write a registry without Hub addresses`,
+    );
+  }
+
+  const extraChains = allChains.filter((c) => !knownChains.includes(c));
   if (extraChains.length) {
     notice(`all.json chains not in this archive (NOT added): ${extraChains.join(", ")}`);
   }
+
+  const abiSource = [...AUTHORITATIVE_ABI_CHAINS, ...leanChains, ...knownChains];
+  const leanAbiEntry = abiSource
+    .map((c) => [c, all[c]?.Imputations?.abi])
+    .find(([, abi]) => Array.isArray(abi) && LEAN_ABI_ENTRIES.every((name) => abi.some((x) => x?.name === name)));
+  if (!leanAbiEntry) throw new Error("authoritative collectLean ABI not found in deployments/all.json");
+  const [leanAbiChain, leanAbi] = leanAbiEntry;
+  console.log(`ABI source: collectLean/LeanCollect/logicOf ABI taken from all.json chain ${leanAbiChain} Imputations bucket`);
 
   const contracts = {};
   const chains = {};
@@ -89,18 +127,20 @@ function syncFromAllJson() {
   let preserved = 0;
 
   for (const [name, entry] of Object.entries(current.contracts ?? {})) {
-    const src = archiveChains.map((c) => all[c]?.[name]).find(Boolean);
-    if (src && Array.isArray(src.abi) && src.abi.length) {
-      contracts[name] = { abi: src.abi };
+    const src = name === "Imputations"
+      ? leanAbi
+      : knownChains.map((c) => all[c]?.[name]?.abi).find((abi) => Array.isArray(abi) && abi.length);
+    if (Array.isArray(src) && src.length) {
+      contracts[name] = { ...entry, abi: src };
       mapped++;
     } else {
       contracts[name] = entry;
       preserved++;
-      notice(`contracts.${name}.abi preserved (no ABI source on chains ${archiveChains.join("/")})`);
+      notice(`contracts.${name}.abi preserved (no ABI source on chains ${knownChains.join("/")})`);
     }
   }
 
-  for (const chainId of archiveChains) {
+  for (const chainId of knownChains) {
     const entries = all[chainId];
     const oldChain = current.chains[chainId] ?? {};
     const nextChain = {};
@@ -115,14 +155,18 @@ function syncFromAllJson() {
       notice(`chain ${chainId}: no network metadata in all.json — meta preserved`);
     }
 
-    let unmapped = [];
-    for (const [key, oldAddr] of Object.entries(oldChain)) {
-      if (key === "meta") continue;
+    const trackedKeys = chainId === "31337"
+      ? Object.keys(oldChain).filter((k) => k !== "meta")
+      : [...new Set([...Object.keys(oldChain).filter((k) => k !== "meta"), ...TRACKED_KEYS])];
+
+    const unmapped = [];
+    for (const key of trackedKeys) {
+      const oldAddr = oldChain[key];
       const src = entries[key];
       if (src && typeof src.address === "string" && src.address) {
         nextChain[key] = src.address;
         mapped++;
-      } else {
+      } else if (oldAddr) {
         nextChain[key] = oldAddr;
         preserved++;
         unmapped.push(`${key}=${oldAddr}`);
@@ -138,6 +182,15 @@ function syncFromAllJson() {
     chains[chainId] = nextChain;
   }
 
+  const missingOutputHubs = knownChains.filter((c) => !chains[c]?.Imputations);
+  if (missingOutputHubs.length) {
+    throw new Error(
+      `Imputations address missing in output for chain(s) ${missingOutputHubs.join(", ")} ` +
+      `— refusing to write a registry without Hub addresses`,
+    );
+  }
+
+
   const next = { contracts, chains };
   const { added, removed, changed } = diffSummary(current, next);
   console.log("Diff summary (current -> incoming):");
@@ -147,18 +200,19 @@ function syncFromAllJson() {
 
   if (!added.length && !removed.length && !changed.length) {
     console.log(`registry.json already up to date: ${TARGET}`);
-    console.log(`sync ok: chains=${archiveChains.join(",")} mapped=${mapped} preserved=${preserved} (no changes)`);
+    console.log(`sync ok: chains=${knownChains.sort((a, b) => Number(a) - Number(b)).join(",")} mapped=${mapped} preserved=${preserved} (no changes)`);
     return;
   }
 
-  const tmp = `${TARGET}.tmp-sync`;
+  const tmp = `${TARGET}.tmp-sync-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
   renameSync(tmp, TARGET);
   console.log(`Atomic write complete: ${TARGET}`);
-  console.log(`sync ok: chains=${archiveChains.join(",")} mapped=${mapped} preserved=${preserved}`);
+  console.log(`sync ok: chains=${knownChains.sort((a, b) => Number(a) - Number(b)).join(",")} mapped=${mapped} preserved=${preserved}`);
 }
 
 function overwriteFrom(fromPath) {
+  const TARGET = targetPath();
   const next = readJson(resolve(fromPath), "source");
   if (next === null || typeof next !== "object" || Array.isArray(next) || Object.keys(next).length === 0) {
     throw new Error("source JSON must be a non-empty object");
@@ -173,7 +227,7 @@ function overwriteFrom(fromPath) {
   console.log(`  added: ${added.length}${added.length ? `\n    + ${added.join("\n    + ")}` : ""}`);
   console.log(`  removed: ${removed.length}${removed.length ? `\n    - ${removed.join("\n    - ")}` : ""}`);
   console.log(`  changed: ${changed.length}${changed.length ? `\n    ~ ${changed.join("\n    ~ ")}` : ""}`);
-  const tmp = `${TARGET}.tmp-sync`;
+  const tmp = `${TARGET}.tmp-sync-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
   renameSync(tmp, TARGET);
   console.log(`Atomic write complete: ${TARGET}`);

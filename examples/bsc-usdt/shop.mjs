@@ -8,6 +8,7 @@ import {
 } from 'viem'
 import config from './collect.json' with { type: 'json' }
 import { encodeImputationAll } from './collect.mjs'
+import { LEAN_SELECTOR, ZERO_ADDRESS } from './lean.mjs'
 
 const { hub, token, abi, decimals, chainId } = config
 const list = 'https://api.stapleport.com/v1/chains?project=imputations'
@@ -48,10 +49,10 @@ export function classify(order, now, receipt) {
 
 export function quote(gross, exempt, { owner_fee, helper_fee, affiliate_fee }) {
   const rates = [owner_fee, helper_fee, affiliate_fee]
-  const fees = rates.map(rate => exempt ? 0n : gross * rate / 10n ** 18n)
-  const protocolFee = fees.reduce((a, b) => a + b, 0n)
-  assert(protocolFee <= gross, 'Invalid fee')
-  return { exempt, rates, fees, protocolFee, netBeforeGas: gross - protocolFee }
+  const protocolFee = 0n
+  assert(gross >= 0n, 'Invalid amount')
+  return { exempt, rates, fees: rates.map(rate => exempt ? 0n : gross * rate / 10n ** 18n),
+    protocolFee, netBeforeGas: gross }
 }
 
 export function database(location) {
@@ -98,24 +99,27 @@ async function snapshot(client, treasury, channel, operator) {
   const { number: blockNumber, hash, timestamp } = await client.getBlock({ blockTag: 'finalized' })
   assert(hash && blockNumber && timestamp, 'Missing finalized block')
   const read = (functionName, args = []) => client.readContract({ address: hub, abi, functionName, args, blockNumber })
-  const [hubCode, tokenCode, version, precision] = await Promise.all([
+  const [hubCode, tokenCode] = await Promise.all([
     ...[hub, token].map(address => client.getCode({ address, blockNumber })),
+  ])
+  assert(hubCode?.length > 2 && tokenCode?.length > 2, 'Wrong deployment')
+  const [wallet, groups, leanLogic, version, precision] = await Promise.all([
+    read('getwalletadd', [treasury, path]),
+    read('gettokensreceiveds', [treasury, [{ token, paths: [path] }]]),
+    read('logicOf', [LEAN_SELECTOR]),
     read('Stapleport_version'),
     client.readContract({ address: token, abi: erc20Abi, functionName: 'decimals', blockNumber }),
   ])
-  assert(hubCode?.length > 2 && tokenCode?.length > 2 && version === 1n && precision === decimals, 'Wrong deployment')
-  const [wallet, groups] = await Promise.all([
-    read('getwalletadd', [treasury, path]),
-    read('gettokensreceiveds', [treasury, [{ token, paths: [path] }]]),
-  ])
+  assert(leanLogic !== ZERO_ADDRESS, 'collectLean is not registered on this Hub')
+  assert(version === 1n && precision === decimals, 'Wrong deployment')
   const { balance, paid_total, received } = validateRow(wallet, path, groups)
   const result = { blockNumber, hash, timestamp, wallet, path, balance, paid_total, received }
   if (operator) {
-    const [{ collect_auth }, [exempt], rates] = await Promise.all([
-      read('treasury_settings', [treasury]), read('fee_state', [treasury]), read('systeminfo'),
+    const [{ collect_auth }, rates] = await Promise.all([
+      read('treasury_settings', [treasury]), read('systeminfo'),
     ])
     assert([zeroAddress, operator].includes(collect_auth) || operator === treasury, 'Unauthorized operator')
-    const fees = quote(balance, exempt, rates)
+    const fees = quote(balance, true, rates)
     const data = encodeImputationAll(treasury, channel)
     if (balance > 0n) await client.call({ account: operator, to: hub, data, value: 0n, blockNumber })
     result.preview = { collect_auth, ...fees, simulation: balance ? 'passed' : 'skipped-empty',

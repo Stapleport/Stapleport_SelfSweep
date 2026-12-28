@@ -1,4 +1,3 @@
-// Node 22+, offline. A normalized project-funded BSC USDT test, no wallet identifiers.
 import assert from 'node:assert/strict';
 
 const units = 10n ** 18n;
@@ -6,7 +5,6 @@ function decimal(n) {
   return (n / units) + '.' + String(n % units).padStart(18, '0');
 }
 function reconcile({ due, paid, treasury, deductions, paymentGas, sweepGas }) {
-  // BNB belongs to a separate ledger. Never subtract it from a USDT amount.
   for (const n of [due, paid, treasury, ...deductions, paymentGas, sweepGas]) {
     assert.ok(typeof n === 'bigint' && n >= 0n, 'nonnegative base units required');
   }

@@ -1,0 +1,400 @@
+import { addressOf } from './chain-read.js'
+import { connectWallet, createSession } from './chain.js'
+import { testnet, networks } from './networks.js'
+import { createInvoice, updateInvoice, newOrder } from './invoice.js'
+import { claimTestUsdsp } from './faucet.js'
+import { renderSigner, renderSettings, describeMarket, definitions, node } from './present.js'
+import { el, tr, short, sample, errorText, setLanguage, renderChannel, renderRecords, renderReview, renderTransaction } from './present.js'
+
+const repo = el('repoLink').href
+el('executorLink').href = repo + '/blob/main/docs/executor.md'
+el('apiLink').href = repo + '/blob/main/docs/rpc.md'
+el('gatewayLink').href = repo + '/blob/main/docs/gateway.md'
+el('docsLink').href = repo + '/blob/main/docs/flow.md'
+el('deployLink').href = 'https://deploy.workers.cloudflare.com/?url=' + repo
+for (const a of document.querySelectorAll('[data-faucet]')) a.href = 'https://faucet.stapleport.com/app/?chainId=78756'
+const radio = () => document.querySelector('input[name=mode]:checked').value
+let account = null, chain = null, snapshot = null, records = null, offset = 0n
+let balanceRequest = 0, signerGas = null, readingGas = false
+let busy = false, status = null, preview = null, transaction = null, toastTimer
+let market = testnet, viaWorker = false, session = createSession(market)
+let billing = new URLSearchParams(location.search).get('mode') === 'order', invoice = null
+let proposed = null, faucet = null, claimResult = null
+const pendingTx = () => transaction && !transaction.outcome && transaction.issue !== 'reverted'
+const messages = {
+  claiming: () => tr('正在向水龙头申请 1 个测试 USDSP…', 'Requesting 1 test USDSP from the faucet…'),
+  reading: () => tr('正在读取已最终确认的区块…', 'Reading the finalized block…'),
+  preview: () => tr('正在核对权限、余额与网络费用，模拟归集…', 'Checking permissions, balances and gas. Simulating sweep…'),
+  wallet: () => tr('请在钱包中确认操作。', 'Confirm the request in your wallet.'),
+  switched: () => tr('钱包已切换至 ', 'Wallet switched to ') + market.name + ' · ' + market.chainId,
+  example: () => tr('这是只读示例，请勿向示例地址转账。测试时请使用自己的公开地址。', 'Read-only example. Do not pay this address. Use your own treasury for testing.'),
+}
+function show(code) {
+  status = code
+  const bar = el('notice')
+  bar.hidden = !code
+  bar.dataset.tone = messages[code] ? 'info' : 'warn'
+  bar.textContent = code ? messages[code]?.() ?? errorText(code) : ''
+}
+
+function notify(message) {
+  el('toast').textContent = message
+  el('toast').hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { el('toast').hidden = true }, 3200)
+}
+
+function showSigner() {
+  renderSigner({ account, chain, snapshot, funds: signerGas, loading: readingGas })
+  el('refreshSigner').disabled = busy || readingGas
+  el('signerAction').disabled = busy
+}
+
+async function refreshSigner() {
+  const request = ++balanceRequest
+  signerGas = null
+  readingGas = Boolean(account && chain === market.chainId)
+  showSigner()
+  if (!readingGas) return
+  let funds = null
+  try {
+    funds = await session.signerBalance(account)
+  } catch {}
+  if (request !== balanceRequest) return
+  signerGas = funds
+  readingGas = false
+  showSigner()
+}
+
+function updateControls() {
+  showSigner()
+  const wrongChain = account && chain !== market.chainId
+  const normal = radio() === 'normal'
+  const disabled = !snapshot || snapshot.treasury === sample || !snapshot.balance || (normal && (snapshot.eventSwitch || snapshot.logError))
+  const pending = pendingTx()
+  for (const id of ['treasury', 'order', 'example', 'derive', 'connect', 'random', 'useAccount', 'logsOnly', 'language', 'checkTx', 'payLink', 'fundSigner', 'due', 'copyId']) el(id).disabled = busy
+  for (const id of ['fixedMode', 'invoiceMode', 'market', 'route']) el(id).disabled = Boolean(busy || pending)
+  if (invoice && invoice.treasury !== sample) {
+    el('treasury').disabled = el('example').disabled = el('useAccount').disabled = true
+  }
+  el('fundSigner').hidden = !market.testnet || !account || wrongChain || account === sample
+  if (invoice?.status === 'paid' || invoice?.status === 'overpaid') {
+    el('payLink').hidden = true
+    el('payText').textContent = tr('已达到应收金额，请勿重复付款。', 'Amount due reached. Do not pay again.')
+  }
+  document.querySelector('fieldset').disabled = busy
+  el('refresh').disabled = busy || !snapshot
+  el('preview').disabled = Boolean(busy || disabled || pending)
+  el('older').disabled = busy || !records?.hasMore
+  el('newer').disabled = busy || offset === 0n
+  el('connectText').textContent = !account ? tr('连接钱包', 'Connect wallet') :
+    wrongChain ? tr('切换网络', 'Switch network') : short(account)
+  el('connect').title = account || ''
+  el('preview').querySelector('span').textContent = !disabled && !account ? tr('连接执行钱包', 'Connect signer')
+    : !disabled && wrongChain ? tr('切换到 ', 'Switch to ') + market.chainId : tr('预览归集', 'Preview sweep')
+  let hint = normal
+    ? tr('可使用独立执行钱包支付 Gas。签名前会模拟交易，列出费用与预计入库金额。', 'A separate signer pays gas. Preview deductions and net proceeds before signing.')
+    : tr('执行钱包自付 Gas，零垫付。归集结果以 LeanCollect 回执为准，不新增合约流水。', 'The signer pays gas with zero advance. Verify the LeanCollect receipt. No new stored record.')
+  if (snapshot && !snapshot.balance) hint = tr('暂无可归集余额。给新通道转入对应资产后，等待最终确认并刷新。', 'No available balance. Fund a fresh channel, wait for finality and refresh.')
+  if (snapshot?.eventSwitch && normal) hint = errorText('event-mode')
+  if (snapshot?.logError && normal) hint = tr('暂时无法读取合约流水，刷新成功后再预览普通归集。', 'Contract records unavailable. Refresh before previewing a standard sweep.')
+  if (snapshot?.treasury === sample) hint = messages.example()
+  if (pending) hint = tr('已有交易在核对中。请先检查下方回执。', 'Check the pending receipt below before another sweep.')
+  el('actionHint').textContent = hint
+}
+
+function redraw() {
+  renderSettings(market, viaWorker, billing, invoice)
+  renderChannel(snapshot, records)
+  el('claimResult').hidden = !claimResult
+  if (claimResult) {
+    const { hash, target, unknown } = claimResult
+    const caption = unknown ? errorText('faucet-unknown') : tr('水龙头已提交 1 测试 USDSP，请等最终确认。', 'Faucet submitted 1 test USDSP. Wait for finality.')
+    el('claimResult').replaceChildren(node('span', caption + ' · ' + short(target)), node('code', hash))
+  }
+  renderRecords(records, offset)
+  renderTransaction(transaction)
+  updateControls()
+  show(status)
+}
+
+function invalidate() {
+  snapshot = records = preview = invoice = claimResult = null
+  if (!pendingTx()) transaction = null
+  offset = 0n
+  show(null)
+  redraw()
+}
+
+async function run(action, message) {
+  if (busy) return
+  busy = true
+  show(message)
+  updateControls()
+  try {
+    await action()
+    if (status === message) show(null)
+  } catch (e) {
+    show(e.code || 'rpc-failed')
+    if (el('notice').getBoundingClientRect().top < 0) notify(el('notice').textContent)
+  } finally {
+    busy = false
+    redraw()
+  }
+}
+
+async function readChannel() {
+  const treasury = el('treasury').value.trim()
+  const order = el('order').value
+  show('reading')
+  if (!order || /[\s,]/u.test(order) || /^(?:0x[0-9a-f]*|[0-9a-f]{64})$/i.test(order)) {
+    throw Object.assign(new Error(), { code: 'invalid-order' })
+  }
+  const next = await session.readSnapshot({ treasury, order })
+  if (billing) invoice = invoice ? updateInvoice(invoice, next, market) : createInvoice(next, el('due').value, market)
+  if (snapshot && (next.blockNumber < snapshot.blockNumber || (next.blockNumber === snapshot.blockNumber && next.blockHash !== snapshot.blockHash) || next.received < snapshot.received || next.paid < snapshot.paid)) {
+    throw Object.assign(new Error(), { code: 'stale-snapshot' })
+  }
+  snapshot = records = next
+  offset = 0n
+  show(snapshot.treasury === sample ? 'example' : null)
+}
+
+async function readPage(next) {
+  const nextRecords = await session.readTreasuryLogs(el('treasury').value.trim(), { offset: next })
+  if (nextRecords.logError && next !== 0n) throw Object.assign(new Error(), { code: 'rpc-failed' })
+  records = nextRecords
+  offset = next
+}
+
+async function connect() {
+  const connected = await connectWallet()
+  const walletChain = Number(await globalThis.ethereum.request({ method: 'eth_chainId' }))
+  account = connected
+  chain = walletChain
+  refreshSigner()
+}
+
+async function switchNetwork() {
+  chain = await session.switchChain()
+  if (!readingGas) refreshSigner()
+  show('switched')
+}
+
+function walletChange() {
+  if (faucet?.signer && el('claim').open) el('claim').close()
+  if (el('confirm').open) el('confirm').close()
+  preview = null
+  refreshSigner()
+  updateControls()
+}
+globalThis.ethereum?.on?.('accountsChanged', accounts => {
+  if (!account) return
+  try {
+    account = addressOf(accounts?.[0], 'wallet')
+  } catch {
+    account = chain = null
+  }
+  walletChange()
+})
+globalThis.ethereum?.on?.('chainChanged', id => {
+  chain = Number(id)
+  walletChange()
+})
+globalThis.ethereum?.on?.('disconnect', () => {
+  account = chain = null
+  walletChange()
+})
+
+async function previewSweep() {
+  if (!snapshot || snapshot.treasury === sample) return
+  if (!account) return connect()
+  if (chain !== market.chainId) return switchNetwork()
+  const { treasury, order } = snapshot
+  const plan = await session.prepareSweep({ treasury, order, account, mode: radio() })
+  if (plan.account !== account || chain !== market.chainId || plan.balance !== snapshot.balance || plan.address !== snapshot.address) {
+    throw Object.assign(new Error(), { code: 'stale-plan' })
+  }
+  preview = plan
+  renderReview(plan)
+  el('confirm').showModal()
+}
+
+async function submit(plan, again = false) {
+  let result
+  try {
+    if (again) {
+      transaction.issue = null
+      renderTransaction(transaction)
+      result = await session.checkSweep(plan)
+    } else {
+      result = await session.sendSweep(plan, { onHash(hash) {
+        transaction = { hash, plan }
+        show(null)
+        renderTransaction(transaction)
+        updateControls()
+      } })
+    }
+  } catch (e) {
+    if (!transaction || transaction.plan !== plan) throw e
+    transaction.issue = e.code || 'rpc-failed'
+    show(null)
+    return
+  }
+  refreshSigner()
+  transaction.outcome = result
+  renderTransaction(transaction)
+  show(null)
+  if (snapshot?.address === plan.address) await readChannel()
+}
+
+async function copy(id) {
+  const value = id === 'order' ? el(id).value : el(id).textContent
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    notify(tr('已复制', 'Copied'))
+  } catch {
+    const range = document.createRange()
+    range.selectNodeContents(el(id))
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+    notify(tr('请手动复制选中的内容', 'Copy the selected text manually'))
+  }
+}
+
+function pickMode(useOrders) {
+  if (billing === useOrders || busy || pendingTx()) return
+  billing = useOrders
+  const url = new URL(location.href)
+  url.searchParams.set('mode', billing ? 'order' : 'fixed')
+  history.replaceState(null, '', url)
+  el('order').value = billing ? newOrder() : 'demo-000001'
+  el('due').value = '1'
+  invalidate()
+}
+
+function selectMarket(network) {
+  if (!network || busy || pendingTx()) return
+  market = network
+  session = createSession(market, { viaWorker })
+  refreshSigner()
+  el('treasury').value = ''
+  el('order').value = billing ? newOrder() : market.testnet ? 'demo-000001' : 'ch-' + crypto.randomUUID()
+  el('due').value = '1'
+  invalidate()
+}
+
+function startClaim(signer) {
+  if (busy || !market.testnet || (signer && chain !== market.chainId) || (!signer && (!snapshot || snapshot.treasury === sample))) return
+  const target = signer ? account : snapshot.address
+  if (!target || target === sample) return
+  faucet = { signer, target }
+  el('claimTitle').textContent = signer ? tr('给执行钱包备 Gas', 'Fund the signer for gas') : tr('模拟订单或通道付款', 'Simulate a payment')
+  definitions('claimReview', [
+    [tr('网络', 'Network'), 'Stapleport Testnet · 78756'],
+    [tr('金额', 'Amount'), '1 USDSP'],
+    [signer ? tr('执行钱包', 'Signer') : tr('收款地址', 'Payment address'), target],
+  ])
+  el('claim').showModal()
+}
+
+async function requestTestFunds({ target, signer }) {
+  if (market !== testnet || (signer && chain !== market.chainId) || target !== (signer ? account : snapshot?.address)) throw Object.assign(new Error(), { code: 'stale-plan' })
+  claimResult = null
+  try {
+    claimResult = await claimTestUsdsp({ chainId: market.chainId, target, amount: 1 })
+  } catch (error) {
+    if (error.hash) claimResult = { target, hash: error.hash, unknown: true }
+    throw error
+  }
+  if (signer) refreshSigner()
+  else await readChannel()
+}
+
+el('market').onchange = () => {
+  const next = networks[Number(el('market').value)]
+  el('market').value = String(market.chainId)
+  if (busy || pendingTx() || !next || next === market) return
+  if (next.testnet) return selectMarket(next)
+  proposed = next
+  definitions('marketReview', describeMarket(next))
+  el('chooseMarket').showModal()
+}
+el('chooseMarket').onclose = () => { if (!el('chooseMarket').open) proposed = null }
+el('acceptMarket').onclick = () => {
+  selectMarket(proposed)
+  el('chooseMarket').close()
+}
+el('route').onchange = () => {
+  if (busy || pendingTx()) return
+  viaWorker = el('route').value === 'worker'
+  session = createSession(market, { viaWorker })
+  refreshSigner()
+  show(null)
+  redraw()
+  if (snapshot) run(readChannel, 'reading')
+  else if (records) run(() => readPage(offset), 'reading')
+}
+el('fixedMode').onclick = () => pickMode(false)
+el('invoiceMode').onclick = () => pickMode(true)
+el('payLink').onclick = () => startClaim(false)
+el('fundSigner').onclick = () => startClaim(true)
+el('claim').onclose = () => { if (!el('claim').open) faucet = null }
+el('claimConfirm').onclick = () => {
+  const request = faucet
+  el('claim').close()
+  if (request) run(() => requestTestFunds(request), 'claiming')
+}
+el('copyId').onclick = () => copy('order')
+el('copyCall').onclick = () => copy('command')
+for (const id of ['order', 'treasury', 'due']) el(id).oninput = invalidate
+for (const control of document.querySelectorAll('[name="mode"]')) control.onchange = updateControls
+for (const close of document.querySelectorAll('[data-close]')) close.onclick = () => close.closest('dialog').close()
+el('guideOpen').onclick = () => el('guide').showModal()
+el('confirm').onclose = () => { if (!el('confirm').open) preview = null }
+el('language').onclick = () => { setLanguage(true); redraw() }
+el('connect').onclick = () => run(account && chain !== market.chainId ? switchNetwork : connect, 'wallet')
+el('signerAction').onclick = el('connect').onclick
+el('copySigner').onclick = () => copy('signerAddress')
+el('refreshSigner').onclick = refreshSigner
+el('useAccount').onclick = () => run(async () => {
+  if (!account) await connect()
+  el('treasury').value = account
+  invalidate()
+}, 'wallet')
+el('random').onclick = () => {
+  el('order').value = billing ? newOrder() : 'ch-' + crypto.randomUUID()
+  if (el('treasury').value.trim() === sample && billing) el('treasury').value = ''
+  invalidate()
+}
+el('query').onsubmit = event => {
+  event.preventDefault()
+  run(readChannel, 'reading')
+}
+el('example').onclick = () => {
+  el('treasury').value = sample
+  el('order').value = billing ? newOrder() : 'demo-000001'
+  el('due').value = '1'
+  invalidate()
+  run(readChannel, 'reading')
+}
+el('refresh').onclick = () => {
+  refreshSigner()
+  run(readChannel, 'reading')
+}
+el('copyAddress').onclick = () => copy('address')
+el('copyHash').onclick = () => copy('hash')
+el('logsOnly').onclick = () => run(() => readPage(0n), 'reading')
+el('older').onclick = () => run(() => readPage(offset + 50n), 'reading')
+el('newer').onclick = () => run(() => readPage(offset - 50n), 'reading')
+el('preview').onclick = () => run(previewSweep, account && chain === market.chainId ? 'preview' : 'wallet')
+el('submitTx').onclick = () => {
+  const plan = preview
+  el('confirm').close()
+  if (plan) run(() => submit(plan), 'wallet')
+}
+el('checkTx').onclick = () => run(() => submit(transaction.plan, true), 'reading')
+el('order').value = billing ? newOrder() : 'demo-000001'
+setLanguage()
+redraw()

@@ -1,0 +1,36 @@
+{
+  "base": {
+    "contracts": { "Imputations": { "abi": [] } },
+    "chains": { "31337": { "Imputations": "0x0000000000000000000000000000000000000001" } }
+  },
+  "all": {
+    "1": { "Imputations": { "address": "0x0000000000000000000000000000000000000001" } },
+    "56": {
+      "Imputations": {
+        "address": "0x0000000000000000000000000000000000000056",
+        "abi": [
+          { "type": "function", "name": "collectLean", "inputs": [], "outputs": [], "stateMutability": "nonpayable" },
+          { "type": "event", "name": "LeanCollect", "inputs": [], "anonymous": false },
+          { "type": "function", "name": "logicOf", "inputs": [], "outputs": [], "stateMutability": "view" }
+        ]
+      }
+    },
+    "8453": { "Imputations": { "address": "0x0000000000000000000000000000000000008453" } },
+    "31337": { "Imputations": { "address": "0x0000000000000000000000000000000000031337" } },
+    "31339": { "Imputations": { "address": "0x0000000000000000000000000000000000031339" } },
+    "31341": { "Imputations": { "address": "0x0000000000000000000000000000000000031341" } },
+    "42161": { "Imputations": { "address": "0x0000000000000000000000000000000000042161" } },
+    "78753": {
+      "Imputations": {
+        "address": "0x37ebcdf8a0CE6fF4352DfA624d5a089d07E66b5d",
+        "network": { "name": "SP", "url": "https://rpc.stapleport.com" }
+      }
+    },
+    "78756": {
+      "Imputations": {
+        "address": "0xC8E7104416d30Bd58782D373EC59B4D4066fc8f1",
+        "network": { "name": "SP Testnet", "url": "https://rpc-test.stapleport.com" }
+      }
+    }
+  }
+}

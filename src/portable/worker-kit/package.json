@@ -1,0 +1,8 @@
+{
+  "name": "@stapleport/worker-kit",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js",
+  "sideEffects": false
+}

@@ -1,28 +1,21 @@
+import { encodeFunctionData, getAddress, parseEther, toHex } from 'viem';
+import { orderToPath } from '@stapleport/collect-kit';
 import { rpc } from '../src/lib/rpc.js';
-import { privateKeyToAccount } from 'viem/accounts';
-import { keccak256, toBytes, encodeFunctionData, formatEther } from 'viem';
 import { ABI } from '../src/lib/tx.js';
 
-const RPC_URL = 'http://127.0.0.1:8545';
-const [imputations, treasury, amountEth = '0.5'] = process.argv.slice(2);
-if (!imputations || !treasury) throw new Error('用法: node scripts/dev-setup.mjs <imputations> <treasury> [ETH]');
-const payer = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
-
-await rpc(RPC_URL, 'hardhat_setBalance', [payer.address, '0x3635C9ADC5DEA00000']);
-console.log(`payer ${payer.address} 注资完成`);
-
-const order = '<SET_ME>-000001';
-const path = keccak256(toBytes(order));
-const data = encodeFunctionData({ abi: ABI, functionName: 'getwalletadd', args: [treasury, path] });
-const channel = await rpc(RPC_URL, 'eth_call', [{ to: imputations, data }, 'latest']);
-const channelAddr = '0x' + channel.slice(-40);
-console.log(`通道 ${order} path=${path} 地址=${channelAddr}`);
-
-const nonce = await rpc(RPC_URL, 'eth_getTransactionCount', [payer.address, 'pending']);
-const raw = await payer.signTransaction({ to: channelAddr, value: BigInt(Number(amountEth) * 1e18), nonce: Number(nonce), gasPrice: 1500000000n, gas: 21000n, chainId: 31337 });
-const txHash = await rpc(RPC_URL, 'eth_sendRawTransaction', [raw]);
-console.log(`打款 tx=${txHash} amount=${amountEth} ETH`);
-
-const bal = await rpc(RPC_URL, 'eth_getBalance', [channelAddr, 'latest']);
-const tre = await rpc(RPC_URL, 'eth_getBalance', [treasury, 'latest']);
-console.log(`通道余额=${formatEther(BigInt(bal))} ETH / 国库余额=${formatEther(BigInt(tre))} ETH`);
+const url = 'http://127.0.0.1:8545';
+const [imputations, treasury, amount = '0.5', order = 'demo-000001'] = process.argv.slice(2);
+if (!imputations || !treasury) throw new Error('Usage: node scripts/dev-setup.mjs <local-hub> <treasury> [amount] [channel]');
+const call = (method, params = []) => rpc(url, method, params);
+if (BigInt(await call('eth_chainId')) !== 31337n || !/anvil|hardhat/i.test(await call('web3_clientVersion'))) {
+  throw new Error('Use an isolated local Anvil or Hardhat chain 31337 only.');
+}
+const [from] = await call('eth_accounts');
+if (!from) throw new Error('No local development account.');
+const to = getAddress(imputations);
+const data = encodeFunctionData({ abi: ABI, functionName: 'getwalletadd', args: [getAddress(treasury), orderToPath(order)] });
+const result = await call('eth_call', [{ to, data }, 'latest']);
+if (!/^0x0{24}[a-f0-9]{40}$/i.test(result) || BigInt(result) === 0n) throw new Error('Invalid channel address');
+const address = getAddress('0x' + result.slice(-40));
+const hash = await call('eth_sendTransaction', [{ from, to: address, value: toHex(parseEther(amount)) }]);
+console.log({ order, address, hash });

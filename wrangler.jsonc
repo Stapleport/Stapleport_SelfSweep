@@ -1,71 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "stapleport-selfsweep",
-  "main": "src/worker.js",
-  "compatibility_date": "2026-08-01",
-
-  // 显式空集=声明删远端旧 cron trigger；勿改回无字段（=未声明不删，残留双跑）。调度器统一调度后本服务不再自持 cron。
-  "triggers": { "crons": [] },
-
-  // 零公网面：只有调度器内部唤醒（service binding /internal/tick）+ GET /health。
-  // 归集 Worker 不需要任何公网入站路由。
-  "workers_dev": false,
-
-  // 触发（2026-10-30 起）：全生态统一调度器 Stapleport_Scheduler 每 300s 经 service binding
-  // POST /internal/tick 唤醒（共享 secret INTERNAL_TICK_TOKEN，wrangler secret put；本地放
-  // .dev.vars）。唤醒 URL=https://<binding>.internal/internal/tick，路径必须 /internal/tick
-  // （host 段裸 internal 会解析成 /tick 的 404——生态实测案底）。每轮：监控到账（可选）→
-  // 阈值判定 → imputationall 归集。自有 crons 已删（账号 cron 名额释放）；scheduled handler
-  // 保留仅为 --test-scheduled 便利，生产永不触发。
-
-  // 公开配置（非敏感）。密钥只有一把 SWEEP_PRIVATE_KEY，走 wrangler secret，绝不放这里：
-  //   wrangler secret put SWEEP_PRIVATE_KEY
-  "vars": {
-    // ---- 链与合约（逗号分隔 chainId；rpc/imputations 默认读 registry.json，
-    //      可用 RPC_URL_<id> / IMPUTATIONS_<id> 覆盖；registry 外的自部署链必须用覆盖。
-    //      2026-10-15 进链 78756 测试网：无 Imputations 事实时 resolveChain 返回 null，
-    //      worker 按链跳过（worker.js:60），零副作用）----
-    "CHAIN_IDS": "31339,78756",
-
-    // ---- 归集目标 ----
-    // 国库地址（通道归属者，必填才工作）
-    "TREASURY": "",
-    // 通道号段：order = `${CHANNEL_SECRET}-${6位补零编号}`，与网页「密语-编号」完全一致。
-    // 模板留空：务必改成你自己的密语（自拟步骤见 README）；空 / 仍是模板占位值 = 启动校验
-    // 告警并跳过归集（显式 CHANNEL_ORDERS 不受影响）
-    "CHANNEL_SECRET": "",
-    "CHANNEL_FROM": "1",
-    "CHANNEL_TO": "20",
-    // 或显式列通道全名（逗号分隔，优先于号段）：如 "shop-000001,shop-000002"
-    "CHANNEL_ORDERS": "",
-
-    // ---- 币种与阈值 ----
-    // JSON：token → 触发归集的人类可读阈值。给哪个币设了阈值就归集哪个币：
-    // "native" 表示原生币，其余键为 ERC20 地址（阈值按链上 decimals 换算，运行时自动读）。
-    // 注意：激活通道的原生币到账即被合约 97/3 自动分发回国库，本 Worker 的主战场是 ERC20
-    "MIN_SWEEP": "{\"native\":\"0.01\"}",
-
-    // ---- 行为 ----
-    // 盈利安全边际 ×1.2（原生币净额 ≥ gas×价格×buffer 才出手；纯 ERC20 组只看阈值）
-    "GAS_BUFFER_X10": "12",
-    // 每 tick 每链最多广播几笔（模板只做 1 笔多币种打包）
-    "MAX_TX_PER_TICK": "1",
-    // tick 内存锁：防止重叠执行（cron 5 分钟一轮，55s 足够；本地联调可调小）
-    "TICK_LOCK_SECONDS": "55",
-    // gas 价上限（wei）：链上现价超过即拒发本链，防 RPC 上报异常天价烧穿热钱包。缺省 50 gwei
-    "MAX_GAS_PRICE_WEI": "50000000000",
-    // true = 只打印将发的交易，不广播
-    "DRY_RUN": "false",
-    // 可选：到账/归集通知 webhook（POST JSON）。到账事件需同时绑定下面的 STATE KV
-    "WEBHOOK_URL": ""
-  },
-
-  // ⚠️ Stapleport 自家生产不绑（零 KV 红线，免费额度事故）；不绑 = 纯无状态照样归集（本就是默认行为）；此处为第三方自部署可选路径。
-  // ---- 可选：状态 KV（不绑 = 纯无状态模式，照样归集，只是没有到账通知）----
-  // 绑定后用于：到账基线快照（received 只增不减，做差判到账）+ 归集流水。
-  // 需要到账通知时：`wrangler kv namespace create STATE` 把返回的 id 填进来再 deploy；
-  // 保持注释 = 纯无状态模式（零绑定，一键部署即用）
-  // "kv_namespaces": [
-  //   { "binding": "STATE", "id": "<wrangler kv namespace create STATE 返回的 id>" }
-  // ]
+  "name": "stapleport-selfsweep-lab",
+  "main": "site/gateway.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node scripts/build-site.mjs", "watch_dir": "site" },
+  "assets": { "directory": "./dist", "html_handling": "auto-trailing-slash" }
 }

@@ -4,6 +4,7 @@ import {
   keccak256, maxUint256, stringToBytes, zeroAddress,
 } from 'viem';
 import config from './collect.json' with { type: 'json' };
+import { encodeLeanCalldata, LEAN_SELECTOR, ZERO_ADDRESS } from './lean.mjs';
 
 const { chainId, hub, token, decimals, abi } = config;
 
@@ -34,19 +35,17 @@ export function isPaid(baseline, received, expected) {
 }
 
 export function encodeImputationAll(treasury, channel) {
-  const path = channelPath(treasury, channel);
-  return encodeFunctionData({
-    abi, functionName: 'imputationall',
-    args: [{ treasury, tokentasks: [{ token, paths: [path] }] }],
-  });
+  return encodeLeanCalldata(treasury, token, [channelPath(treasury, channel)]);
 }
 
-export async function readCollect({ RPC_URL, TREASURY, CHANNEL } = process.env, operator) {
+export async function readCollect({ RPC_URL, TREASURY, CHANNEL } = process.env, operator, clientOverride) {
   const path = channelPath(TREASURY, CHANNEL);
-  const url = URL.canParse(RPC_URL) && new URL(RPC_URL);
-  check(url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password, 'Invalid RPC_URL');
+  if (!clientOverride) {
+    const url = URL.canParse(RPC_URL) && new URL(RPC_URL);
+    check(url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password, 'Invalid RPC_URL');
+  }
   try {
-    const client = createPublicClient({
+    const client = clientOverride ?? createPublicClient({
       ccipRead: false,
       transport: http(RPC_URL, { retryCount: 0, fetchOptions: { redirect: 'error' } }),
     });
@@ -58,10 +57,12 @@ export async function readCollect({ RPC_URL, TREASURY, CHANNEL } = process.env, 
       client.readContract({ address: token, abi: erc20Abi, functionName: 'decimals', blockNumber }),
     ]);
     check(version === BigInt(config.version) && precision === decimals && decimals === 18, 'Unexpected Collect version or token decimals');
-    const [wallet, groups] = await Promise.all([
+    const [wallet, groups, leanLogic] = await Promise.all([
       read('getwalletadd', [TREASURY, path]),
       read('gettokensreceiveds', [TREASURY, [{ token, paths: [path] }]]),
+      read('logicOf', [LEAN_SELECTOR]),
     ]);
+    check(leanLogic !== ZERO_ADDRESS, 'collectLean is not registered on this Hub; stop and upgrade before sweeping');
     check(groups.length === 1 && groups[0].accountinfos.length === 1, 'Expected one channel');
     const row = groups[0].accountinfos[0];
     check(wallet !== zeroAddress && isAddressEqual(row.account, wallet) &&
@@ -71,25 +72,21 @@ export async function readCollect({ RPC_URL, TREASURY, CHANNEL } = process.env, 
     const snapshot = { blockNumber: blockNumber.toString(), path, wallet, received: row.received.toString() };
     if (operator === undefined) return snapshot;
     check(isAddress(operator) && operator !== zeroAddress, 'Set OPERATOR to a public BSC address');
-    const [settings, [exempt], rates] = await Promise.all([
-      read('treasury_settings', [TREASURY]), read('fee_state', [TREASURY]), read('systeminfo'),
-    ]);
+    const [settings] = await Promise.all([read('treasury_settings', [TREASURY])]);
     const auth = settings.collect_auth;
     check(auth === zeroAddress || isAddressEqual(operator, auth) ||
       isAddressEqual(operator, TREASURY), 'Operator cannot trigger this sweep');
-    const fee = exempt ? 0n : [rates.owner_fee, rates.helper_fee, rates.affiliate_fee]
-      .reduce((sum, rate) => sum + row.balance * rate / 10n ** 18n, 0n);
-    check(fee <= row.balance, 'Invalid fees');
+    const data = encodeImputationAll(TREASURY, CHANNEL);
     if (row.balance > 0n) {
-      await client.simulateContract({
-        address: hub, abi, functionName: 'imputationall', account: operator, blockNumber,
-        args: [{ treasury: TREASURY, tokentasks: [{ token, paths: [path] }] }],
-      });
+      await client.call({ account: operator, to: hub, data, value: 0n, blockNumber });
     }
     return { ...snapshot, preview: {
       simulation: row.balance > 0n ? 'passed' : 'skipped-empty',
-      balance: String(row.balance), exempt, protocolFee: String(fee),
-      netBeforeGas: String(row.balance - fee),
+      collect_auth: auth,
+      protocolFee: '0',
+      balance: String(row.balance),
+      netBeforeGas: String(row.balance),
+      unsigned: { chainId, from: operator, to: hub, value: '0x0', data },
     } };
   } catch (error) {
     if (error instanceof CollectError) throw error;
