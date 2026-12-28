@@ -13,7 +13,11 @@ export default {
     const missing = () => new Response(null, { status: 404 });
     if (search || request.headers.has('Authorization')) return missing();
     if (pathname === '/' && request.method === 'GET') {
-      return new Response('Stapleport Collect (' + role + ')\nhttps://collect.stapleport.com/#/selfhosted/console');
+      return new Response([
+        'Stapleport Collect · 只读查询 / Read only',
+        '管理自动归集，请直接打开你部署的执行端 Worker 生产域名。',
+        'To manage automatic sweeps, open the production URL of your executor Worker.',
+      ].join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
     }
     if (pathname !== '/api/health' && !reads.has(pathname)) return missing();
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });

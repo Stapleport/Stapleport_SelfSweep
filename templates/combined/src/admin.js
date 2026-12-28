@@ -1,10 +1,14 @@
 const consoleOrigin = 'https://collect.stapleport.com';
 
 export async function admin(request, signer, channel) {
-  if (request.headers.get('Origin') !== consoleOrigin) return new Response(null, { status: 404 });
+  const { origin } = new URL(request.url);
+  const source = request.headers.get('Origin');
+  const localChallenge = source === null && !channel && request.method === 'GET' &&
+    request.headers.get('Sec-Fetch-Site') === 'same-origin';
+  if (source !== consoleOrigin && source !== origin && !localChallenge) return new Response(null, { status: 404 });
   const headers = {
-    'Access-Control-Allow-Origin': consoleOrigin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type', 'Cache-Control': 'no-store', Vary: 'Origin',
+    'Access-Control-Allow-Origin': source ?? origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type', 'Cache-Control': 'no-store', Vary: 'Origin, Sec-Fetch-Site',
     'Content-Type': 'application/json',
   };
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
@@ -23,7 +27,6 @@ export async function admin(request, signer, channel) {
       }
       body = new Blob(chunks);
     }
-    const { origin } = new URL(request.url);
     const response = await signer.fetch(new Request(origin + (channel ? '/internal/sweep-channel' : '/internal/sweep-admin'), {
       method: request.method, body, redirect: 'error',
     }));

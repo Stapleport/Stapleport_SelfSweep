@@ -10,6 +10,13 @@
   },
   "name": "collect-executor",
   "main": "index.js",
+  "build": {
+    "command": "node console/build.mjs",
+    "watch_dir": "console"
+  },
+  "assets": {
+    "directory": "./public"
+  },
   "workers_dev": true,
   "durable_objects": {
     "bindings": [

@@ -11,7 +11,6 @@ import { DEFAULTS, planCommand, planMessage, scopeKey } from './sweepProtocol.js
 import { createBackup, downloadBackup, hasBackup, loadWallet } from './executorWallet.js';
 import { deviceKey, registered, register } from './registeredChannels.js';
 
-// Only these settings are forwarded to the scheduler. Policy fields come from signed commands.
 const defaults = {
   SWEEP_MODE: 'lean', GAS_MODE: 'manual', MAX_GAS_ADVANCE_WEI: '0', MAX_ADVANCE_BPS: '100',
   GAS_BUFFER_X10: '12', MAX_TX_PER_TICK: '1', MAX_FEE_WEI: '10000000000000000',
@@ -53,12 +52,27 @@ async function inspectNetwork(env, executor, treasury, chainId) {
   return info;
 }
 
+function inspectNetworks(env, executor, policy, fallback) {
+  const chains = new Set(policy?.scopes?.map(scope => scope.chainId).filter(Number.isSafeInteger));
+  if (!chains.size) chains.add(Number.isSafeInteger(policy?.chainId) ? policy.chainId : fallback);
+  return Promise.all([...chains].map(id => inspectNetwork(env, executor, policy?.treasury, id)));
+}
+
+async function inspectPublic(env) {
+  const state = await env.scheduleStorage.get(key);
+  const { executor: address } = signer(env);
+  const executor = same(address, state?.policy?.treasury) ? null : address;
+  const mode = state?.policy && state.manager === env.ADMIN_ADDRESS && same(executor, state.executor) &&
+    ['live', 'dry'].includes(state.mode) ? state.mode : 'paused';
+  const networks = await inspectNetworks(env, executor, state?.policy, 78756);
+  return { executor, networks, mode };
+}
+
 async function inspect(env, state, requestedChain) {
   const { executor, keyState } = signer(env);
   const { policy, version, mode, last } = state;
-  const chains = new Set(policy ? policy.scopes.map(scope => scope.chainId) : [requestedChain]);
   const [networks, entries] = await Promise.all([
-    Promise.all([...chains].map(id => inspectNetwork(env, executor, policy?.treasury, id))),
+    inspectNetworks(env, executor, policy, requestedChain),
     registered(env.scheduleStorage, policy),
   ]);
   const counts = Object.fromEntries(Object.entries(entries).map(([scope, paths]) => [scope, paths.length]));
@@ -66,8 +80,6 @@ async function inspect(env, state, requestedChain) {
     walletSource: env.source, hasBackup: await hasBackup(env) });
 }
 
-// Validate the assets at enrollment. Funds, permissions and transaction simulation
-// are checked at execution time so an empty receiving channel can be armed.
 async function validatePlan(env, policy) {
   if (policy.device) {
     try { await deviceKey(policy.device); } catch { return 'device'; }
@@ -112,12 +124,9 @@ export class MerchantSigner extends DurableObject {
     return this.ctx.storage.transaction(async store => {
       const saved = await store.get(key);
       const state = saved ?? { policy: null, executor: null, mode: 'paused' };
-      // A blank or mistyped address must not mark a fresh installation as
-      // configured before the owner corrects it and redeploys.
       if (!saved && !manager && env.source === 'missing') return state;
       const upgrade = state.schema !== 2;
       if (upgrade) {
-        // Preserve the v1 scope and mode. An upgrade never grants device access.
         const old = state.policy;
         const last = state.last;
         Object.assign(state, { schema: 2, cursor: 0, nextAt: 0, last: {} });
@@ -142,8 +151,18 @@ export class MerchantSigner extends DurableObject {
     const state = await this.current();
     return {
       protocol: 2, configured: Boolean(this.runtime.ADMIN_ADDRESS && state.policy && same(state.executor, signer(this.runtime).executor)),
-      scheduled: state.mode !== 'paused', dryRun: state.mode !== 'live',
+      scheduled: state.mode !== 'paused', dryRun: state.mode !== 'live', publicStatus: true,
     };
+  }
+
+  async publicStatus() {
+    if (this.publicCache?.until > Date.now()) return this.publicCache.result;
+    const cache = { until: Infinity };
+    cache.result = inspectPublic(this.runtime).finally(() => {
+      cache.until = Date.now() + 15000;
+    });
+    this.publicCache = cache;
+    return cache.result;
   }
 
   async fetch(request) {
@@ -204,6 +223,7 @@ export class MerchantSigner extends DurableObject {
       }
       state.version = crypto.randomUUID();
       await this.ctx.storage.put(key, state);
+      this.publicCache = null;
       return inspect(this.runtime, state, data.chainId ?? 78756);
     } finally {
       this.busy = false;

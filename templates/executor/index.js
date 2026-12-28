@@ -18,11 +18,18 @@ export default {
     const { pathname, search } = new URL(request.url);
     const missing = () => new Response(null, { status: 404 });
     if (search || request.headers.has('Authorization')) return missing();
-    if (pathname === '/' && request.method === 'GET') {
-      return new Response('Stapleport Collect (' + role + ')\nhttps://collect.stapleport.com/#/selfhosted/console');
-    }
     if (pathname === '/api/v2/sweep-admin' || pathname === '/api/v2/sweep-channel') {
       return admin(request, signer(env), pathname === '/api/v2/sweep-channel');
+    }
+    if (pathname === '/api/v2/sweep-public') {
+      const headers = { ...cors, 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+      if (request.method !== 'GET') return new Response(null, { status: 405, headers });
+      try {
+        return Response.json(await signer(env).publicStatus(), { headers });
+      } catch {
+        return new Response(null, { status: 503, headers });
+      }
     }
     if (pathname !== '/api/health') return missing();
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
