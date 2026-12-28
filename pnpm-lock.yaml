@@ -16,7 +16,7 @@ importers:
         version: file:src/portable/collect-kit(viem@2.58.15(zod@4.6.6))
       '@stapleport/worker-kit':
         specifier: file:./src/portable/worker-kit
-        version: file:src/portable/worker-kit
+        version: file:src/portable/worker-kit(viem@2.58.15(zod@4.6.6))
       viem:
         specifier: 2.58.15
         version: 2.58.15(zod@4.6.6)
@@ -470,6 +470,8 @@ packages:
 
   '@stapleport/worker-kit@file:src/portable/worker-kit':
     resolution: {directory: src/portable/worker-kit, type: directory}
+    peerDependencies:
+      viem: ^2.58.13
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
@@ -920,7 +922,9 @@ snapshots:
     dependencies:
       viem: 2.58.15(zod@4.6.6)
 
-  '@stapleport/worker-kit@file:src/portable/worker-kit': {}
+  '@stapleport/worker-kit@file:src/portable/worker-kit(viem@2.58.15(zod@4.6.6))':
+    dependencies:
+      viem: 2.58.15(zod@4.6.6)
 
   '@types/node@26.6.12':
     dependencies:

@@ -1,6 +1,6 @@
 import { formatEther, formatUnits, zeroAddress, encodeFunctionData } from 'viem'
 import { hubAbi } from './chain-read.js'
-import { testnet, markets } from './networks.js'
+import { testnet, testToken, availableAssets, marketKey } from './networks.js'
 
 export const el = id => document.getElementById(id)
 const translations = Array.from(document.querySelectorAll('[data-en]'), node => [node, node.textContent])
@@ -50,11 +50,59 @@ const messages = {
   'faucet-rejected': ['水龙头拒绝了请求，请检查收款地址和额度。', 'Faucet declined. Check the recipient and availability.'],
   'faucet-unknown': ['领取结果尚未确认。请先刷新余额、核对记录，避免重复领取。', 'Faucet result unknown. Check the balances and activity before requesting again.'],
   'faucet-busy': ['该地址已有一笔领取请求。', 'A request is pending for that address.'],
+  'executor-address': ['填写独立执行账号的公开地址，须与国库和通道不同。', 'Use a dedicated executor address distinct from the treasury and channel.'],
+  'executor-cap': ['补偿上限须大于零，比例为 1 到 150 个基点。', 'Enter a positive cap and a share of 1 to 150 basis points.'],
+  'executor-url': ['请填自己的 HTTPS 网关根地址，不含密钥、查询参数或片段。', 'Enter your HTTPS gateway base URL without keys, queries or fragments.'],
+  'executor-token': ['填写执行器的 ssx_ 控制令牌。请勿输入私钥。', 'Enter the ssx_ control token. Never enter a private key.'],
+  'executor-unknown': ['提交结果未知，请刷新执行器并查交易哈希，避免重复发送。', 'Unknown submission result. Refresh the executor and check the transaction before retrying.'],
+  'executor-unavailable': ['未连通执行器，请检查网关地址、来源许可和服务绑定。', 'Check the gateway URL, allowed origin and service binding.'],
+  'executor-not-configured': ['这个网关没有绑定私有执行器。请先在自己的账号部署并绑定。', 'Deploy the private executor and bind it to your own gateway first.'],
+  'executor-mismatch': ['执行器响应与当前链、通道或合约不符，已停止操作。', 'Executor response does not match the selected chain, channel or contract.'],
+  unauthorized: ['执行器令牌无效。', 'Invalid executor token.'],
+  control_disabled: ['请在自己的私有执行器配置控制令牌。', 'Configure a control token in your private executor.'],
+  policy_invalid: ['请核对私有执行器的归集方式、补偿策略及预算。', 'Check the sweep policy and limits on your private executor.'],
+  channel_unlisted: ['该通道不在执行器的配置中。', 'This channel is missing from your executor configuration.'],
+  below_threshold: ['待归集余额未达到设定门槛。', 'Pending balance is below the configured threshold.'],
+  gas_reserve: ['执行账号需先备好原生币支付首笔 Gas 及预留额。', 'Fund the executor with native currency for upfront gas and the configured reserve.'],
+  route_unavailable: ['未找到可用的代币兑换池，请核对路由或改用自备 Gas。', 'No usable swap pool. Check the route or fund gas separately.'],
+  share_cap: ['预计兑换额超过收款比例限制，暂不归集。', 'The estimated swap exceeds the configured share of proceeds.'],
+  advance_cap: ['预计补偿额高于单笔上限，暂不归集。', 'The estimated reimbursement exceeds the per-sweep cap.'],
+  fee_cap: ['本次网络费预算超过执行器上限。', 'The estimated network fee exceeds the executor limit.'],
+  daily_limit: ['已达到执行器当日预算，按 UTC 日期计算。', 'The UTC daily executor limit has been reached.'],
+  interval: ['距上笔归集时间太短，请稍后再试。', 'The minimum sweep interval has not elapsed yet.'],
+  pending_tx: ['该链有待核交易，请查哈希和最终回执，再刷新执行器。', 'A transaction is pending. Check its hash and final receipt, then refresh the executor.'],
+  signing: ['签名前复核未通过，请刷新链上状态及执行器设置。', 'Signing checks failed. Refresh the chain state and review executor settings.'],
+  'managed-auth': ['该国库限制第三方触发归集，请使用授权的执行账号。', 'The treasury restricts third-party sweeps. Use an authorized executor.'],
+  'managed-channel': ['请先查询有效的固定收款通道。', 'Look up a valid fixed channel first.'],
+  'managed-network': ['当前网络或资产暂未开放代归集。', 'Service sweeps are unavailable for this network or asset.'],
+  'managed-unknown': ['登记结果未知，请先核对记录，避免重复登记。', 'Registration result unknown. Check existing records before retrying.'],
+  'managed-unavailable': ['暂时无法核实代归集服务的链配置。', 'Could not verify service network settings.'],
+  'managed-rate': ['请求频率过高，请稍后再试。', 'Too many requests. Try again later.'],
+  'managed-rejected': ['登记未受理，请核对网络、国库及通道。', 'Registration declined. Check the network, treasury and channel.'],
+  'managed-conflict': ['该通道已有登记记录，请核对已有配置。', 'This channel already has a registration. Check the existing configuration.'],
   busy: ['当前通道已有交易请求，请先完成该笔。', 'A request for this channel is already in progress.'],
 }
 
+const errorGroups = {
+  'executor-mismatch': 'chain_mismatch treasury_mismatch asset_mismatch hub_mismatch policy_mismatch executor_address_mismatch treasury_signer',
+  'executor-address': 'executor_address_missing executor_address_invalid private_key_invalid private_key_missing signer_missing',
+  'executor-unavailable': 'origin-mismatch preflight-denied',
+  'executor-unknown': 'submission_unknown',
+  'policy_invalid': 'invalid_limits compensation_invalid',
+  'stale-plan': 'balance_changed preview_expired stale_plan chain_changed chain_stale quote_unstable',
+  'pending_tx': 'nonce_mismatch pending_nonce',
+  'route_unavailable': 'pool_unavailable pool_invalid liquidity_low',
+  'advance_cap': 'contract_cap',
+  'gas_reserve': 'insufficient_gas',
+  'invalid-gas': 'gas_price gas_price_cap invalid_gas base_fee estimate_failed',
+  'simulation-failed': 'simulation simulate_revert',
+  'no-permission': 'auth_denied',
+  busy: 'executor_busy managed-busy',
+}
+
 export function errorText(code) {
-  return tr(...(messages[code] || messages['rpc-failed']))
+  const key = Object.keys(errorGroups).find(k => errorGroups[k].split(' ').includes(code)) ?? code
+  return tr(...(Object.hasOwn(messages, key) ? messages[key] : messages['rpc-failed']))
 }
 
 export function setLanguage(toggle = false) {
@@ -103,10 +151,10 @@ export function renderSettings(network, worker, billing, invoice) {
   const asset = market.asset
   const label = market.name + ' · ' + market.chainId
   document.body.dataset.live = String(!test)
-  el('market').replaceChildren(...markets.map(m => {
+  el('market').replaceChildren(...availableAssets.map(m => {
     const name = m.testnet ? tr('SP 测试链', 'SP Testnet') : m.chainId === 78753 ? tr('SP 正式链', 'SP Mainnet') : m.chainId === 56 ? 'BSC' : m.name
     const option = node('option', name + ' · ' + m.asset)
-    option.value = String(m.chainId)
+    option.value = marketKey(m)
     option.selected = market === m
     return option
   }))
@@ -170,7 +218,7 @@ export function renderSigner({ account, chain, snapshot, funds, loading }) {
   el('signerRole').textContent = same ? tr('与国库同址', 'Same as treasury')
     : blocked ? tr('此钱包未获授权', 'Signer not authorized')
       : restricted ? tr('已获授权', 'Authorized signer') : tr('独立执行地址', 'Separate signer')
-  const name = markets.find(item => item.chainId === chain)?.name
+  const name = availableAssets.find(item => item.chainId === chain)?.name
   el('signerChain').textContent = !account ? '' : (name || tr('钱包网络', 'Wallet chain')) + ' · ' + chain
   el('signerFunds').textContent = !account ? '' : !aligned ? tr('钱包网络不匹配', 'Network mismatch')
     : loading ? tr('正在查询余额…', 'Reading balance…')
@@ -186,7 +234,7 @@ function renderSnippet(snap) {
   if (!snap) return
   const { treasury, path, blockNumber } = snap
   const url = viaWorker ? location.origin + '/api/v1/channel' : market.rpc
-  const payload = viaWorker ? { chainId: market.chainId, treasury, path } : {
+  const payload = viaWorker ? { chainId: market.chainId, asset: market.asset, treasury, path } : {
     jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{
       to: market.hub, data: encodeFunctionData({ abi: hubAbi, functionName: 'gettokensreceiveds',
         args: [treasury, [{ token: market.token, paths: [path] }]] }),
@@ -220,11 +268,13 @@ export function renderChannel(snap, records) {
   el('address').textContent = snap.address
   el('copyAddress').hidden = example
   el('payLink').hidden = !market.testnet || example
+  el('payLink').textContent = market === testToken ? tr('转入 1,000 TUSDT', 'Send 1,000 TUSDT') : tr('转入 1 USDSP', 'Send 1 test USDSP')
   for (const key of ['balance', 'paid', 'received']) el(key).textContent = units(snap[key])
   el('height').textContent = 'Finalized #' + snap.blockNumber
   el('payText').textContent = example
     ? tr('示例只供查看。请换成自己的国库地址再测试。', 'Read-only example. Use your own treasury to test payments.')
     : !market.testnet ? market.name + ' · ' + market.asset + tr('，仅转入已核对的资产。', ' only. Check the asset before transfer.')
+      : market === testToken ? tr('测试代币归集可换出 USDSP 补偿执行账号。', 'Test a swap to reimburse the signer in USDSP.')
       : snap.paid > 0n
         ? tr('激活后，原生币再次转入可能直接入库。', 'Further native payments may forward immediately.')
         : tr('用水龙头模拟付款，到账后刷新查看。', 'Simulate a payment with the faucet, then refresh.')
@@ -260,16 +310,31 @@ export function renderRecords(info, offset) {
 }
 
 export function renderReview(plan) {
+  const auto = plan.gasAdvance > 0n
+  const swapping = auto && market.token !== zeroAddress
+  el('submitTx').hidden = Boolean(plan.dryRun)
+  el('submitTx').querySelector('span').textContent = plan.remote ?
+    tr('确认由执行器签名', 'Confirm executor signing') : tr('前往钱包确认', 'Confirm in wallet')
   el('signNote').textContent = (market.testnet ? tr('测试链。', 'Testnet. ') : tr('正式网，使用真实资产。', 'Mainnet. Real funds and fees. ')) +
-    tr('交易附带金额为 0，请在钱包核对链、Hub、方法和 Gas。', 'Transaction value is zero. Verify the chain, Hub, method and gas in your wallet.')
-  if (market.chainId === 8453) el('signNote').textContent += tr(' Base 的 L1 数据费和可能的运营费另计。', ' On Base, L1 data and any operator fees are additional.')
+    (plan.dryRun ? tr('本次仅模拟，执行器不会签名或广播。', 'Preview only. The executor will not sign or broadcast.') :
+      plan.remote ? tr('确认后由你的私有执行器复核、签名并广播，交易附带金额为 0。', 'Your private executor will recheck, sign and broadcast a zero-value transaction.') :
+        tr('交易附带金额为 0，请在钱包核对链、Hub、方法和 Gas。', 'Transaction value is zero. Verify the chain, Hub, method and gas in your wallet.'))
+  if (auto) el('signNote').textContent += tr(' 执行账号先付 Gas，补偿按估气计算，可能高于或低于实际网络费。', ' The executor pays gas upfront. Reimbursement may be higher or lower than actual network fees.')
+  if (swapping) el('signNote').textContent += tr(' 商户比例只限制预览报价，链上最多扣收款的 1.5%。', ' Your share limit applies to the quote. The on-chain cap is 1.5% of proceeds.')
+  if (market.chainId === 8453 && !plan.remote) el('signNote').textContent += tr(' Base 的 L1 数据费和可能的运营费另计。', ' On Base, L1 data and any operator fees are additional.')
   definitions('review', [
     ...describeMarket(market),
     [tr('方式', 'Method'), plan.mode === 'normal' ? 'imputationall · LongSystemLog' : 'collectLean · LeanCollect'],
-    [tr('执行钱包', 'Signer'), plan.account], [tr('收款通道', 'Channel'), plan.address],
+    [tr('执行账号', 'Signer'), plan.account], [tr('收款通道', 'Channel'), plan.address],
     [tr('目标国库', 'Treasury'), plan.treasury], [tr('归集毛额', 'Gross'), amount(plan.balance)],
-    [tr('预计扣费', 'Est. deductions'), amount(plan.fee)], [tr('预计入库', 'Est. net'), amount(plan.net)],
-    [tr('Gas 上限', 'Gas limit'), plan.gas], [tr('预估执行费上限', 'Execution gas budget'), gas(plan.gasCost)],
+    [swapping ? tr('预计换出', 'Est. tokens sold') : auto ? tr('补偿扣款', 'Deduction') : tr('预计协议费', 'Est. protocol fee'), amount(plan.fee)],
+    [tr('补偿原生币目标', 'Native reimbursement target'), auto ? gas(plan.gasAdvance) : null],
+    [tr('预计入库', 'Est. net'), amount(plan.net)],
+    [tr('按当前余额最低入库', 'Min. at current balance'), swapping ? amount(plan.minPayout) : null],
+    [tr('兑换路由', 'Swap router'), plan.router],
+    [tr('Gas 上限', 'Gas limit'), plan.gas],
+    [tr('含 Base 附加费预算', 'Includes Base extras'), plan.extraWei ? gas(plan.extraWei) : null],
+    [tr('网络费预算', 'Network fee budget'), gas(plan.gasCost)],
   ])
 }
 
@@ -287,5 +352,6 @@ export function renderTransaction(tx) {
       : tr('已最终确认，入库 ', 'Finalized · Net ') + amount(result.paidOut)
   el('txAmount').textContent = '#' + result.blockNumber + tr(' · 执行费 ', ' · Execution gas ') + gas(result.gasCost) +
     (market.chainId === 8453 ? (result.l1Fee == null ? tr(' · 另有 L1 费用', ' · L1 fees extra') : ' · L1 ' + gas(result.l1Fee)) : '') +
+    (result.helperEth ? tr(' · 执行账号实收补偿 ', ' · Reimbursed ') + gas(result.helperEth) + tr(' · 收款扣除 ', ' · Deducted ') + amount(result.swept - result.paidOut) : '') +
     (result.logId == null ? '' : ' · ' + tr('合约流水', 'Record') + ' #' + result.logId)
 }

@@ -9,28 +9,34 @@
 | Has this order been paid? | Use a fresh ID. Compare finalized `received` against the amount due in integer units. | One payment channel per order |
 | How much did this account receive? | Reuse its ID. Compare `balance + paid_total` across finalized snapshots. | Account, chain, Hub, treasury, asset and full path |
 | When did the treasury collect the money? | Use Standard with `event_switch=false` and read `LongSystemLog.getUserLogs` via `eth_call`. | Chain, Hub, log contract, treasury and record ID |
-| Which transfers funded this address? | Check individual transfer receipts and canonical blocks. [Two deposits and one withdrawal](testnet.md) | For a direct native transfer use chain ID and transaction hash. Token transfers also need the token contract and log index. |
+| Which transfers funded this address? | Check individual transfer receipts and canonical blocks. [Two deposits and one withdrawal](testnet.md#native) | For a direct native transfer use chain ID and transaction hash. Token transfers also need the token contract and log index. |
 
 The last two questions have different answers. Two transfers before one sweep can create one collection record. A later native payment can go straight to the treasury after activation. Never credit the customer again when you sweep.
 
 ## Run a first payment
 
-1. Select **Try example** to inspect a public test vector, then replace the example treasury with **your own public test address**. An EVM treasury can be independent of the signer. No per-channel private key needs to be generated, shared or backed up.
-2. Use testnet `78756`, a fresh order ID and **1 USDSP** due. Save the ID and amount outside the page. Send 1 test USDSP to the displayed channel from the faucet, or use a test wallet. For split payments set 2 USDSP due, send 1 twice and refresh after each finalization.
-3. Check the destination and credited amount. In the separate signer wallet obtain enough test USDSP for gas. The faucet is optional, rate limited and only available for the test network. Keep each transaction hash and check balances before repeating a request.
-4. Look at **03 · Sweep with a wallet**. The signer address, connected network and native gas balance appear here, even with no funds to sweep. Change accounts inside your wallet. If you use the same account as the treasury, that wallet will sign the collection. You can keep the treasury offline by using an independent signer. For a storage-backed record choose **Standard**. The treasury must allow this caller and have event-only mode off. Verify the preview, the destination Hub and zero attached value. Approve only in your own wallet. After finality compare the gross collection, protocol fee and treasury proceeds. Re-read the same record to test deduplication.
-5. Switch to a new ID for **Lean**. Check the transaction receipt for `LeanCollect`. Use the fixed-address tab with the original ID to look up a previous channel after a reload. To verify independent transfers to a wallet you control, use the [native transfer test](testnet.md).
+1. Select **Try example** for read-only inspection. Replace the sample treasury with **your own public test address** before funding a channel. Save a fresh order ID, chain, Hub, asset and amount in your application. The browser keeps the order in this tab only.
+2. Under **03 · How to sweep**, pick who signs. For **Stapleport service**, check eligibility and register **before** paying. Registration sets a baseline for new receipts. For a quick manual test choose **Manual wallet**.
+3. On testnet `78756` use 1 USDSP due, or 1,000 TUSDT for the [token test](testnet.md#channel). Confirm the channel address and amount in the faucet prompt. Check your transaction hash and refresh after finality. For split payments, set 2 USDSP due and send 1 twice from a test wallet.
+4. Use a separate, permitted wallet with test USDSP for gas. For a stored record choose **Standard** with `event_switch=false`. Preview the plan, check the signer, Hub, treasury, token, zero attached value and fees. Approve in your wallet only if you intend to send. Verify the stored gross amount and treasury proceeds after finality.
+5. Try **Lean** on a fresh ID. Verify `LeanCollect` in the transaction receipt. To recover a previous channel, enter the same ID, treasury and asset under **Fixed address**.
+
+| Choice | Who signs and pays upfront | Evidence and limits |
+| --- | --- | --- |
+| My executor | A dedicated gas wallet in your [private Worker](executor.md). Start with its public address in dry run. | Standard, Lean or Lean with capped reimbursement. For tokens, the Hub swaps a portion for native gas. [Worked example](testnet.md#swap) |
+| Manual wallet | Your connected wallet, once per transaction | Standard or Lean with zero advance. Fund the signer with native currency first. |
+| Stapleport service | The provider, subject to [separate registration](control.md#managed) and eligibility | Future receipts may qualify. The service may deduct costs. Registration does not guarantee a sweep. |
 
 ## Developer quick start
 
-The browser app can talk directly to an EVM node. It needs a network, a Hub deployment, an asset, your treasury address and an opaque channel ID. There is no required order API, checkout server or callback. To keep reads on one origin, deploy the [site and read-only gateway](../wrangler.jsonc) and use relative URLs. **Signing stays with the wallet.**
+The browser reads an EVM RPC directly by default. To keep reads on one origin, deploy the [site and read-only gateway](../wrangler.jsonc). The public gateway cannot sign. A private executor can run independently on a schedule or accept authenticated requests through [your connected Worker](control.md).
 
 ```text
 Your ledger ── ID, expected amount, finalized checkpoint
       │
       ├── Your service or browser ── EVM RPC ──── Hub + LongSystemLog
-      └── Your service or browser ── /rpc or /api/v1/* ── EVM RPC
-Your permitted wallet ── sign and send to Hub ── collection to treasury
+      └── Your service or browser ── /rpc or /api/v1/{channel,logs} ── EVM RPC
+Choose one signer per channel ── wallet, private executor or registered service ── Hub ── treasury
 ```
 
 After installing dependencies, run this **read-only** example from the repository root. The sample treasury is for inspection only. The example prints the same address and amount fields the UI uses.
@@ -38,15 +44,16 @@ After installing dependencies, run this **read-only** example from the repositor
 ```sh
 node --input-type=module <<'JS'
 import { createReader } from './site/chain-read.js'
-import { testnet } from './site/networks.js'
+import { testnet, testToken } from './site/networks.js'
 
 const treasury = '0x1111111111111111111111111111111111111111'
 const input = { treasury, order: 'demo-000001' }
-const direct = createReader(testnet)
+const network = testnet // Use testToken for TUSDT on the same chain
+const direct = createReader(network)
 const snapshot = await direct.readSnapshot(input)
 if (snapshot.logError) throw new Error(snapshot.logError)
 const { path, address, blockNumber, blockHash, received, balance, paid, logs } = snapshot
-console.log({ path, address, blockNumber, blockHash, received, balance, paid, logs })
+console.log({ token: network.token, path, address, blockNumber, blockHash, received, balance, paid, logs })
 JS
 ```
 
@@ -60,6 +67,8 @@ curl -fsS "$BASE/api/v1/channel" -H 'Content-Type: application/json' \
 curl -fsS "$BASE/api/v1/logs" -H 'Content-Type: application/json' \
   -d '{"chainId":78756,"treasury":"0x1111111111111111111111111111111111111111","offset":0}'
 ```
+
+For TUSDT on the same chain add `"asset":"TUSDT"` to both POST bodies or use `/rpc/78756/tusdt` for allowlisted JSON-RPC reads. The address is shared. Account for the assets separately. See the [token calls](rpc.md#tusdt).
 
 Expect `0xF040A6C3bb968cCCFC8DfFA13FDFb01e1769166E` on chain `78756`. Check `ok`, `chainId`, `token`, `treasury`, `path`, `blockNumber` and `blockHash` before using amounts. The HTTP APIs return large integers as decimal strings. Convert them with `BigInt`. A missing log response or an RPC error must not be recorded as a zero payment.
 
@@ -81,29 +90,35 @@ See [callable ABI examples](rpc.md), [gateway payloads and errors](gateway.md), 
 ### 1. 先确定业务要回答什么
 
 - **一单一地址**适合已有订单系统。为每单生成新的 `inv-…`，保存编号、完整路径、应收、币种、国库和链信息。初始累计额必须为零。建议先测试应收 2 个测试 USDSP，分两次各付 1 个，观察待付、部分支付、付清。超额收款单独处理。付款判定与发货记录保存在业务端，同一订单只触发一次发货。
-- **固定地址与流水**适合给每个账号长期分配通道。使用不含个人信息的稳定随机编号，保留大小写。相同链、Hub、国库和编号可查回原地址。选「普通归集」，用前端钱包触发，随后用合约 `getUserLogs` 查询国库归集流水。该路径无需为查归集流水大范围扫描 `eth_getLogs`。
-- **独立入金凭证**适合要求每笔原始交易可追溯的业务。用[单文件核验工具](testnet.md)检查已知测试链原生币转账。若还需要主动发现交易，由接入方保存扫块游标、补扫缺口、核实最终性及维护账本。提现由自己的钱包或出款系统完成。
+- **固定地址与流水**适合给每个账号长期分配通道。使用不含个人信息的稳定随机编号，保留大小写。相同链、Hub、国库和编号可查回原地址。选「普通归集」，用钱包或私有执行器触发，随后用合约 `getUserLogs` 查询国库归集流水。该路径无需为查归集流水大范围扫描 `eth_getLogs`。
+- **独立入金凭证**适合要求每笔原始交易可追溯的业务。用[单文件核验工具](testnet.md#native)检查已知测试链原生币转账。若还需要主动发现交易，由接入方保存扫块游标、补扫缺口、核实最终性及维护账本。提现由自己的钱包或出款系统完成。
 
-### 2. 用 SP 测试币跑一次
+<a id="paths"></a>
+### 2. 先确定谁签名，再测试付款
 
-1. 进入[订单页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh)或[固定地址页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh)，确认 `Stapleport Testnet · 78756`，原生币和 Gas 币均为测试 USDSP，18 位小数。点击「查看示例」时只能读取。切换到自己控制的测试国库公开地址，再查询实际收款地址。
-2. 保存完整编号和收款地址。网页订单只存在于当前页面，重新加载后可在固定地址模式输入原编号复查。复制编号时不要改变大小写或截断。建议用 `acct-` 或 `inv-` 加随机 ID，避免以十六进制字符串充当编号。
-3. 给通道转入 1 个测试 USDSP。确认弹窗中的链号和收款地址后，浏览器才会调用[测试水龙头](https://faucet.stapleport.com/app/?chainId=78756)。也可以让自己的钱包直接转账。等待最终确认，刷新查看累计收款。水龙头请求有额度限制，状态不明时先查回执与余额。
-4. 在「03 钱包归集」连接独立执行钱包。即使通道余额为零，也能看到完整执行地址、钱包网络和原生币 Gas 余额。钱包内切换账户后重新核对。若显示「与国库同址」，当前签名人就是国库账户。可在钱包切到另一获准执行的账户，国库继续离线。按需为执行钱包单独领取测试币付 Gas。核对国库允许的归集账号、待归集额和普通合约流水开关。选择普通归集、预览、复核链号与 Hub、方法、执行人、国库、附带金额 0、扣费和预计净额，再在钱包签名。
-5. 记录哈希，等待最终确认。检查通道待归集额、累计收款、累计转出、国库实收及流水 ID。若显示待确认或需人工复核，保存原哈希继续核对。另开新通道，用精简归集对比 Gas 和回执。
+进入[订单页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh)或[固定地址页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh)。确认测试链 `78756`，填写自己控制的测试国库公开地址，保存完整编号和收款地址。「查看示例」只供查询。网页订单只存在当前页面，重载后可按原编号、国库和资产在固定地址模式复查。
 
-领测试币是可选操作。网页只在用户确认后调用 [faucet.js](../site/faucet.js) 中的 `GET /v1/assets`、`GET /v1/balance/<target>` 与 `POST /v1/claim/amount`，水龙头将收到目标地址。该外部服务不参与订单创建、正式链收款或归集签名。
+在「03 归集方式」选择一条路径。同一通道避免多个执行方同时操作。
 
-### 3. 决定如何接入
-
-| 选择 | 自己需要准备 | 网络请求与密钥 |
+| 选择 | 签名人及 Gas 来源 | 如何验证 |
 | --- | --- | --- |
-| 直接 RPC | 业务数据库、RPC 和 [ABI](../registry.json) | 客户端或后端直接读链。钱包经自己的节点广播，商户保管密钥。无需平台订单服务 |
-| 同域自托管 | 点击[部署到 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/Stapleport/Stapleport_SelfSweep) | 网页与读取接口共用一个域名。`/rpc` 默认测试链，其他网络用 `/rpc/<chainId>`。可直接调上面的 `/api/v1/*`。公开 Worker 不保存密钥、不代签 |
-| 自己定时归集 | [私有执行器](executor.md)、通道列表、阈值及单独的 Gas 账户 | 单独部署，先用公开地址演练。正式执行才配置专用签名密钥。仅用零垫付精简归集。通知、KV 监控按需配置 |
-| 第三方触发 | 约定网络、国库、通道、执行权限和费用 | 对方用自己的执行账户触发。国库无需交出私钥。若还需托管订单、回调或代付，另按服务接口接入 |
+| 自托管执行器 | 自己的私有 Worker 使用专用 Gas 账户。可以设置定时扫描，也可以从已连接的网页触发 | 先在「配置执行器」填独立执行账号的公开地址，选择普通、精简零补偿或精简带补偿。下载的配置默认只演练、关闭定时。按[私有部署](executor.md)和[连接说明](control.md)核对执行账号、权限和计划 |
+| 钱包手动归集 | 连接的钱包逐笔签名并支付 Gas。可切换到获准归集的独立钱包，让国库保持离线 | 选普通归集或精简零补偿，预览后在钱包核对网络、Hub、调用方法、资产、执行人、国库、附带金额 0、扣费和净额 |
+| SP 代归集 | SP 服务按条件触发并先付 Gas，可能从收款中扣除补偿 | **先登记，后付款**。用户确认后，页面向官方服务发送链、资产、国库与原始通道编号。首次登记时已有收款计入基线，服务检查后续新增收款。需 `collectAuth` 为零地址且官方支持对应网络、Hub 和资产。登记结果与最终归集回执分开核对，见[登记条件](control.md#managed) |
 
-页面切换到「同域 Worker」时使用只读 JSON-RPC 路径。`/api/v1/channel` 和 `/api/v1/logs` 是向开发方提供的等价数据接口。浏览器和后端均可使用。跨站前端应接自己的同源部署。网关不接受任意上游地址，调用方不能靠传参换 RPC。自建时可在 [networks.js](../site/networks.js) 改公开节点并同步 [CSP](../site/_headers)。需要认证的节点凭据只能保存在自己的后端，避免发布到可下载的网页或网络清单。
+**模拟收款。** 在「02 通道收款地址」确认领币，选择 USDSP 时向通道转入 1 个测试 USDSP，选择 TUSDT 时默认发放 1,000 个测试 TUSDT。两者都是 18 位小数。用自托管或手动钱包时，另外给执行账号领取 1 测试 USDSP 付 Gas。也可自己转账。水龙头有额度限制，结果不明时先核对哈希和余额。详见[测试步骤](testnet.md#channel)。
+
+刷新到最终确认区块，核对应收和累计额，再按所选路径预览或核对服务执行状态。取得交易哈希后先保存。待确认或需人工复核时继续查原哈希。完成后核对累计转出、国库实收和对应的流水或事件。
+
+### 3. 选择读取与控制接口
+
+| 接入方式 | 请求与数据 | 部署边界 |
+| --- | --- | --- |
+| [直连 RPC](rpc.md) | 页面默认直连。业务端保存编号、应收和进度，以公开地址和 `path` 查询 | 无需平台订单服务。钱包签名并通过自己的节点广播交易 |
+| [同域只读网关](gateway.md) | 浏览器同源或后端使用 `/api/v1/channel` 和 `/api/v1/logs`。`78756` 缺省资产为 USDSP，查代币加 `"asset":"TUSDT"` | [默认部署](../wrangler.jsonc)提供站点和受限读取。`/rpc` 读测试 USDSP，`/rpc/78756/tusdt` 读 TUSDT，其他网络用 `/rpc/<chainId>` |
+| [私有控制接口](control.md) | 网页使用自己的 connected Worker 根网址和专用令牌，依次查询状态、预览、明确确认后提交 | 默认站没有执行器绑定。单独部署 connected Worker，通过 `SELF_SWEEP` 连接私有 Worker。仅定时扫描时可省略此层 |
+
+网关不接受请求方指定的上游地址。自建时在 [networks.js](../site/networks.js) 修改公开节点并同步 [CSP](../site/_headers)。认证节点的凭据只留在自己的后端。
 
 ### 4. 核账、费用与权限
 
@@ -111,16 +126,19 @@ See [callable ABI examples](rpc.md), [gateway payloads and errors](gateway.md), 
 
 | 入口 | 链上证据 | 费用与边界 |
 | --- | --- | --- |
-| 普通 `imputationall` | `event_switch=false` 时读取 `LongSystemLog`。`Collect_token` 记录归集毛额，`paths8` 只是路径的短指纹 | 依 `fee_exempt` 和 `systeminfo` 核对扣费。仅事件模式没有此类存储记录，演示页会停下并提示 |
-| 精简 `collectLean` | 回执中核对由 Hub 发出的 `LeanCollect`、国库、资产、完整路径、毛额和净额 | 本项目使用 `gasAdvance=minOut=deadline=0`，无垫付和协议费。省去普通流水存储，仍支付网络费 |
+| 普通 `imputationall` | `event_switch=false` 时，`LongSystemLog.getUserLogs` 返回的 `Collect_token` 记录归集毛额，`paths8` 是短指纹 | 按 `fee_exempt` 和 `systeminfo` 核对协议费，执行账号支付 Gas。仅事件模式或读取流水失败时，本页暂停普通归集 |
+| 精简零补偿 `collectLean` | `LeanCollect` 中 `swept = paidOut`、`helperEth = 0`，不写普通流水 | `gasAdvance=minOut=deadline=0`。收款全额入库，执行账号支付 Gas |
+| 精简带补偿 `collectLean` | 核对 `swept` 毛额、`paidOut` 实收、`helperEth` 原生币补偿，以及实际消耗的网络费。不写普通流水 | 自托管明确选择并限额。SP 原生币直接拆分，ERC-20 经 Hub 直连池卖出一部分换成原生币。执行账号先垫付 Gas |
+
+**补偿按估气计算。** 自托管选择「精简归集 · 从收款中补偿原生币」时，同时设置单次原生币上限和预估扣款比例上限。1 至 150 基点约束预检报价，换币成交仍按合约最多扣 1.5% 核对最低入库额。没有合适的池、报价失效或超限时停止。普通归集不支持此选项。
+
+例如[本地 TUSDT 分叉](testnet.md#swap)的一次归集，通道有 0.076697793533024276 TUSDT，卖出 0.000000000574132362 TUSDT，国库实收 0.076697792958891914 TUSDT。执行账号先付 Gas，在 1,000 wei 单价下按预估 544,320 Gas 收到 544,320,000 wei，实耗 439,050 Gas，余额净增 105,270,000 wei。实际费用也可能高于补偿。
 
 按 `链号 + Hub + 日志合约 + 国库 + 记录 ID` 去重归集记录。短指纹仅供辅助核对，可能冲突。流水接口在取回每页 50 条之后筛选资产，空页也要检查 `hasMore`。跨页有新记录插入时，重叠读取并去重。需要一致快照时按[直连示例](rpc.md)固定区块再分页。每笔原生币直接转账按链号与交易哈希去重，ERC-20 还需核实代币合约及日志序号。
 
-**为何没有私钥输入框。** 第 01 区的国库地址决定归集目的地，第 02 区的通道地址给付款方使用，第 03 区的执行地址来自用户连接的钱包。网页向钱包请求签名，用户自行确认，私钥由钱包保管。若希望无人值守，仅在独立私有执行器中用 Secret 配置专用执行密钥。不要把任何密钥粘贴到演示页、编号、仓库或公开 Worker 中。
+**地址与密钥。** 第 01 区的国库地址决定归集目的地，第 02 区的通道地址给付款方使用，无需为每条通道生成私钥或准备 Gas。第 03 区选择签名方。手动签名时私钥由钱包保管。自托管实发时只把独立执行账号私钥存入私有 Worker Secret。SP 代归集只需登记，无需交出私钥。不要把钱包私钥粘贴到网页、编号、仓库或公开 Worker。
 
-**Gas 与执行钱包。** 无需为每个收款地址准备私钥或 Gas。手动执行钱包平时可零余额，用前补入所选链的原生币。自动执行时需保持足够的 Gas 储备，否则任务会跳过。第三方触发同样需要满足 `collect_auth` 等合约约束。部分服务可以另行安排归集后的费用补偿。这里的公开站和私有执行器都没有自动补币，合约补偿也不能替代交易发出前的 Gas。
-
-只给专用执行钱包留少量 Gas，不存其他资产，不授予转账额度、国库管理权或其他业务权限。这样可以降低该钱包密钥泄露造成的资产风险。若存在额外角色、授权、自动充值或多链复用，风险会扩大。即便账户余额很小，泄露也可能影响归集节奏和可用性。国库只填公开地址，收款通道无需各自持有私钥。上线前仍须自行核对部署、合约权限、RPC 可信度、页面来源和钱包签名内容。
+**Gas 与权限。** 执行账号发交易前必须已有原生币，零余额无法靠事后补偿启动。只保留足够的 Gas 储备，避免给该账号其他资产、转账额度或国库管理权限。`collect_auth` 非零时，核对授权的归集人。独立执行账号泄露仍可能影响归集节奏和可用性。上线前自行核对部署、合约权限、RPC、页面来源与钱包签名内容。
 
 交易附带 `value=0` 仍会消耗原生币。[执行费](https://ethereum.org/en/developers/docs/gas/)按回执 `gasUsed × effectiveGasPrice` 核算。L2 可能另有费用，例如 [Base 的 L1 费用](https://docs.base.org/specifications/transactions/network-fees)。预览显示执行费预算，最终总额以目标网络和钱包的实际结算为准。
 
@@ -130,8 +148,9 @@ See [callable ABI examples](rpc.md), [gateway payloads and errors](gateway.md), 
 | --- | --- | --- |
 | 公网只读 | `pnpm run test:sp`、`pnpm run test:markets`、`node scripts/check-markets.mjs https://你的域名` | 核对链号、固定高度和哈希、通道地址、余额关系、两种归集入口和日志读取。公共节点可能限流或缺少历史状态 |
 | SP 测试链本地分叉 | `pnpm run test:fork` | 两次转入 2 和 3，按哈希仍是两笔。普通归集为一条金额 5 的流水。另一通道精简归集 4，普通流水不增加。已激活原生币通道再收 1 可直接入库。独立钱包另测一次转出 |
+| SP 测试 TUSDT 本地分叉 | `pnpm run test:fork:swap:sp` | 本地购入 TUSDT、付款、带补偿归集，核对代币卖出、原生币补偿、国库实收与实际网络费 |
 | BSC 与 Base 本地分叉 | `pnpm run test:fork:bsc`、`pnpm run test:fork:base` | 分别模拟 18 位 USDT 和 6 位 USDC，测试两笔转入、普通与精简归集。已激活地址再收到 ERC-20 后仍需触发归集 |
 
-分叉脚本使用临时本机 Anvil、固定区块与随机本地账户。公网只读，代币测试余额仅在本机模拟。若公共 RPC 不再提供对应高度的历史状态，可使用自有归档源，重新验证区块与哈希。公网测试与正式链需要本人自行确认领币、付款和签名。
+分叉脚本使用临时本机 Anvil、固定区块与随机本地账户。公网只读，交易只在本机执行。若公共 RPC 不再提供对应高度的历史状态，分叉会失败。网页领币、手动付款和钱包签名均需本人确认。实发定时任务和已登记的服务会按各自规则处理。
 
 页面支持的正式链与资产见[网络表](gateway.md)。手动选择正式链并确认后，页面会清空当前演示输入。钱包还需核对网络。正式链动用真实本金和 Gas，请先做小额验证。

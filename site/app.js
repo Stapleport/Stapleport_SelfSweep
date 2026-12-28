@@ -1,8 +1,11 @@
+import { createConfirmation } from './chain-confirm.js'
+import { createExecution } from './execution.js'
 import { addressOf } from './chain-read.js'
 import { connectWallet, createSession } from './chain.js'
-import { testnet, networks } from './networks.js'
+import { testnet, testToken, marketForKey, marketKey } from './networks.js'
 import { createInvoice, updateInvoice, newOrder } from './invoice.js'
-import { claimTestUsdsp } from './faucet.js'
+import { claimTestUsdsp, claimTestTusdt } from './faucet.js'
+import { checkTestPayment } from './test-payment.js'
 import { renderSigner, renderSettings, describeMarket, definitions, node } from './present.js'
 import { el, tr, short, sample, errorText, setLanguage, renderChannel, renderRecords, renderReview, renderTransaction } from './present.js'
 
@@ -17,11 +20,22 @@ const radio = () => document.querySelector('input[name=mode]:checked').value
 let account = null, chain = null, snapshot = null, records = null, offset = 0n
 let balanceRequest = 0, signerGas = null, readingGas = false
 let busy = false, status = null, preview = null, transaction = null, toastTimer
-let market = testnet, viaWorker = false, session = createSession(market)
+const testAsset = () => new URLSearchParams(location.search).get('asset') === 'TUSDT' ? testToken : testnet
+let market = testAsset(), viaWorker = false, session = createSession(market)
+const initialDue = () => market === testToken ? '1000' : '1'
 let billing = new URLSearchParams(location.search).get('mode') === 'order', invoice = null
 let proposed = null, faucet = null, claimResult = null
 const pendingTx = () => transaction && !transaction.outcome && transaction.issue !== 'reverted'
+const execution = createExecution({
+  get: () => ({ network: market, session, snapshot, busy, pending: pendingTx() }),
+  run, setPlan: plan => { preview = plan }, update: () => { show(null); updateControls() },
+  claim: startClaim, copy, notify,
+})
 const messages = {
+  checking: () => tr('正在核对执行器、国库与授权…', 'Verifying the executor, treasury and permissions…'),
+  registering: () => tr('正在向 Stapleport 登记通道…', 'Registering the channel with Stapleport…'),
+  submitting: () => tr('正在请求执行器核对并签名，请勿重复提交。', 'Asking the executor to recheck and sign. Do not submit again.'),
+  claimingToken: () => tr('正在向水龙头申请 1,000 TUSDT…', 'Requesting 1,000 TUSDT from the faucet…'),
   claiming: () => tr('正在向水龙头申请 1 个测试 USDSP…', 'Requesting 1 test USDSP from the faucet…'),
   reading: () => tr('正在读取已最终确认的区块…', 'Reading the finalized block…'),
   preview: () => tr('正在核对权限、余额与网络费用，模拟归集…', 'Checking permissions, balances and gas. Simulating sweep…'),
@@ -101,6 +115,7 @@ function updateControls() {
   if (snapshot?.treasury === sample) hint = messages.example()
   if (pending) hint = tr('已有交易在核对中。请先检查下方回执。', 'Check the pending receipt below before another sweep.')
   el('actionHint').textContent = hint
+  execution.render()
 }
 
 function redraw() {
@@ -108,8 +123,11 @@ function redraw() {
   renderChannel(snapshot, records)
   el('claimResult').hidden = !claimResult
   if (claimResult) {
-    const { hash, target, unknown } = claimResult
-    const caption = unknown ? errorText('faucet-unknown') : tr('水龙头已提交 1 测试 USDSP，请等最终确认。', 'Faucet submitted 1 test USDSP. Wait for finality.')
+    const { hash, target, state, asset } = claimResult
+    const caption = state === 'unknown' ? errorText('faucet-unknown')
+      : state === 'confirmed' ? tr('已核实 1,000 TUSDT 到账。', '1,000 TUSDT received and finalized.')
+      : asset === testToken.asset ? tr('已提交 1,000 TUSDT，刷新可核对到账。', '1,000 TUSDT submitted. Refresh to verify the transfer.')
+      : tr('水龙头已提交 1 测试 USDSP，请等最终确认。', 'Faucet submitted 1 test USDSP. Wait for finality.')
     el('claimResult').replaceChildren(node('span', caption + ' · ' + short(target)), node('code', hash))
   }
   renderRecords(records, offset)
@@ -119,6 +137,7 @@ function redraw() {
 }
 
 function invalidate() {
+  execution.reset()
   snapshot = records = preview = invoice = claimResult = null
   if (!pendingTx()) transaction = null
   offset = 0n
@@ -126,7 +145,7 @@ function invalidate() {
   redraw()
 }
 
-async function run(action, message) {
+async function run(action, message = null) {
   if (busy) return
   busy = true
   show(message)
@@ -155,6 +174,9 @@ async function readChannel() {
   if (snapshot && (next.blockNumber < snapshot.blockNumber || (next.blockNumber === snapshot.blockNumber && next.blockHash !== snapshot.blockHash) || next.received < snapshot.received || next.paid < snapshot.paid)) {
     throw Object.assign(new Error(), { code: 'stale-snapshot' })
   }
+  if (claimResult?.asset === testToken.asset && claimResult.target === next.address && claimResult.state !== 'confirmed') {
+    claimResult.state = await checkTestPayment(session, next, claimResult)
+  }
   snapshot = records = next
   offset = 0n
   show(snapshot.treasury === sample ? 'example' : null)
@@ -182,9 +204,11 @@ async function switchNetwork() {
 }
 
 function walletChange() {
-  if (faucet?.signer && el('claim').open) el('claim').close()
-  if (el('confirm').open) el('confirm').close()
-  preview = null
+  if (faucet?.signer === true && el('claim').open) el('claim').close()
+  if (execution.wallet()) {
+    if (el('confirm').open) el('confirm').close()
+    preview = null
+  }
   refreshSigner()
   updateControls()
 }
@@ -223,17 +247,23 @@ async function previewSweep() {
 async function submit(plan, again = false) {
   let result
   try {
+    function onHash(hash) {
+      transaction = { hash, plan }
+      show(null)
+      renderTransaction(transaction)
+      updateControls()
+    }
     if (again) {
       transaction.issue = null
       renderTransaction(transaction)
+    }
+    if (plan.remote) {
+      if (!again) onHash(await execution.submit(plan))
+      result = await createConfirmation(session)(plan, transaction.hash)
+    } else if (again) {
       result = await session.checkSweep(plan)
     } else {
-      result = await session.sendSweep(plan, { onHash(hash) {
-        transaction = { hash, plan }
-        show(null)
-        renderTransaction(transaction)
-        updateControls()
-      } })
+      result = await session.sendSweep(plan, { onHash })
     }
   } catch (e) {
     if (!transaction || transaction.plan !== plan) throw e
@@ -270,51 +300,66 @@ function pickMode(useOrders) {
   url.searchParams.set('mode', billing ? 'order' : 'fixed')
   history.replaceState(null, '', url)
   el('order').value = billing ? newOrder() : 'demo-000001'
-  el('due').value = '1'
+  el('due').value = initialDue()
   invalidate()
 }
 
 function selectMarket(network) {
   if (!network || busy || pendingTx()) return
   market = network
+  const url = new URL(location.href)
+  if (market === testToken) url.searchParams.set('asset', 'TUSDT')
+  else url.searchParams.delete('asset')
+  history.replaceState(null, '', url)
+  el('advance').value = ''
+  el('operator').value = ''
+  el('strategy').value = 'normal'
   session = createSession(market, { viaWorker })
   refreshSigner()
   el('treasury').value = ''
   el('order').value = billing ? newOrder() : market.testnet ? 'demo-000001' : 'ch-' + crypto.randomUUID()
-  el('due').value = '1'
+  el('due').value = initialDue()
   invalidate()
 }
 
 function startClaim(signer) {
-  if (busy || !market.testnet || (signer && chain !== market.chainId) || (!signer && (!snapshot || snapshot.treasury === sample))) return
-  const target = signer ? account : snapshot.address
+  if (busy || !market.testnet || (signer === true && chain !== market.chainId) || (!signer && (!snapshot || snapshot.treasury === sample))) return
+  const target = signer === 'executor' ? execution.identity() : signer ? account : snapshot.address
   if (!target || target === sample) return
-  faucet = { signer, target }
+  const token = !signer && market === testToken
+  const label = token ? '1,000 TUSDT' : '1 USDSP'
+  faucet = { signer, target, token }
+  el('claimConfirm').textContent = tr('确认领取 ', 'Confirm ') + label
   el('claimTitle').textContent = signer ? tr('给执行钱包备 Gas', 'Fund the signer for gas') : tr('模拟订单或通道付款', 'Simulate a payment')
   definitions('claimReview', [
     [tr('网络', 'Network'), 'Stapleport Testnet · 78756'],
-    [tr('金额', 'Amount'), '1 USDSP'],
+    [tr('金额', 'Amount'), label],
+    [tr('代币合约', 'Token contract'), token ? testToken.token : null],
     [signer ? tr('执行钱包', 'Signer') : tr('收款地址', 'Payment address'), target],
   ])
   el('claim').showModal()
 }
 
-async function requestTestFunds({ target, signer }) {
-  if (market !== testnet || (signer && chain !== market.chainId) || target !== (signer ? account : snapshot?.address)) throw Object.assign(new Error(), { code: 'stale-plan' })
+async function requestTestFunds({ target, signer, token }) {
+  const intended = signer === 'executor' ? execution.identity() : signer ? account : snapshot?.address
+  if (!market.testnet || token !== (!signer && market === testToken) || (signer === true && chain !== market.chainId) || target !== intended) throw Object.assign(new Error(), { code: 'stale-plan' })
   claimResult = null
   try {
-    claimResult = await claimTestUsdsp({ chainId: market.chainId, target, amount: 1 })
+    const request = token ? claimTestTusdt : claimTestUsdsp
+    const result = await request({ chainId: market.chainId, target, amount: token ? 1000 : 1 })
+    claimResult = { ...result, asset: token ? testToken.asset : testnet.asset, state: 'pending' }
   } catch (error) {
-    if (error.hash) claimResult = { target, hash: error.hash, unknown: true }
+    if (error.hash) claimResult = { target, hash: error.hash, state: 'unknown', asset: token ? testToken.asset : testnet.asset, amount: token ? 1000 : 1 }
     throw error
   }
-  if (signer) refreshSigner()
+  if (signer === 'executor') await execution.refreshGas()
+  else if (signer) refreshSigner()
   else await readChannel()
 }
 
 el('market').onchange = () => {
-  const next = networks[Number(el('market').value)]
-  el('market').value = String(market.chainId)
+  const next = marketForKey(el('market').value)
+  el('market').value = marketKey(market)
   if (busy || pendingTx() || !next || next === market) return
   if (next.testnet) return selectMarket(next)
   proposed = next
@@ -344,7 +389,7 @@ el('claim').onclose = () => { if (!el('claim').open) faucet = null }
 el('claimConfirm').onclick = () => {
   const request = faucet
   el('claim').close()
-  if (request) run(() => requestTestFunds(request), 'claiming')
+  if (request) run(() => requestTestFunds(request), request.token ? 'claimingToken' : 'claiming')
 }
 el('copyId').onclick = () => copy('order')
 el('copyCall').onclick = () => copy('command')
@@ -375,7 +420,7 @@ el('query').onsubmit = event => {
 el('example').onclick = () => {
   el('treasury').value = sample
   el('order').value = billing ? newOrder() : 'demo-000001'
-  el('due').value = '1'
+  el('due').value = initialDue()
   invalidate()
   run(readChannel, 'reading')
 }
@@ -392,9 +437,10 @@ el('preview').onclick = () => run(previewSweep, account && chain === market.chai
 el('submitTx').onclick = () => {
   const plan = preview
   el('confirm').close()
-  if (plan) run(() => submit(plan), 'wallet')
+  if (plan && !plan.dryRun) run(() => submit(plan), plan.remote ? 'submitting' : 'wallet')
 }
 el('checkTx').onclick = () => run(() => submit(transaction.plan, true), 'reading')
 el('order').value = billing ? newOrder() : 'demo-000001'
+el('due').value = initialDue()
 setLanguage()
 redraw()

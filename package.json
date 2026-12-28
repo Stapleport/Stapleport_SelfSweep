@@ -1,6 +1,6 @@
 {
   "name": "stapleport-selfsweep",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "EVM order and fixed-address payments, read-only gateway and optional self-hosted sweeps",
@@ -17,6 +17,10 @@
     "test:fork": "node scripts/test-fork.mjs",
     "test:fork:bsc": "node scripts/test-market-fork.mjs",
     "test:fork:base": "node scripts/test-market-fork.mjs 8453",
+    "test:fork:executor": "node scripts/test-executor-fork.mjs",
+    "test:fork:swap:sp": "node scripts/test-swap-sp-fork.mjs 1000",
+    "test:fork:swap": "node scripts/test-swap-fork.mjs",
+    "sync:merchant": "node scripts/sync-merchant-kit.mjs",
     "sync-registry": "node scripts/sync-registry.mjs"
   },
   "dependencies": {

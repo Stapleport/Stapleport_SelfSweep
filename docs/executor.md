@@ -1,114 +1,134 @@
-# Optional self-hosted executor · 可选自托管执行器
+# 自托管执行器 · Private executor
 
-[SelfSweep](../README.md) · [Worker config / 执行器配置](../wrangler.sweep.jsonc) · [Dry-run template / 演练模板](./sweep.vars.example)
+[SelfSweep](../README.md) · [模板](../wrangler.sweep.jsonc) · [连接已有执行器](./control.md) · [只读网关](./gateway.md)
 
-The [public site](../wrangler.jsonc) defaults to testnet `78756`. It can read the selected network directly or through the optional [same-origin read gateway](./gateway.md). Neither needs the private executor. Your browser wallet signs manual sweeps and pays network gas. Choose the standard sweep for contract logs when the treasury has event-only mode disabled. **Keep the treasury key out of the executor and the gateway.**
+私有 Worker 负责按你的策略归集到指定国库。只填国库**公开地址**。执行账号是另一个专用钱包，须先有目标链的原生币支付 Gas。演练只需执行账号公开地址，实发才需要独立的执行私钥。**切勿将国库私钥交给执行器，也不要在网页或网关配置任何钱包私钥。**
 
-[公开站](../wrangler.jsonc)默认选择 `78756` 测试链。网页优先直连所选网络，也可使用[同域只读网关](./gateway.md)，两种方式都无需私有执行器。手动归集由浏览器钱包签名并支付网络费。需要普通合约流水时，确认国库已关闭仅事件模式，再在网页选普通归集。**执行器和网关都只需国库公开地址，切勿提供国库私钥。**
+Use a separate, prefunded gas wallet. Rehearsals need only public addresses. Store its signing key in your private Worker only. Browser wallet signing and [SP managed collection](./control.md#managed) are separate options.
 
-| Mode / 方式 | Who pays and what happens / 谁付费、如何执行 |
-| --- | --- |
-| SelfSweep · 零垫付 | The executor pays network gas. It only submits `collectLean(treasury, token, paths, 0, 0, 0)`. This path has zero protocol fee and uses `LeanCollect` events. 执行钱包自付网络费，协议费和垫付均为零。核对归集事件，此入口不写普通合约流水。 |
-| Reimbursement · 补给 | Some contract paths can reimburse the caller from proceeds. The caller still needs gas up front. SelfSweep has no reimbursement or automatic refill. 部分合约路径能从收款中补偿执行人，仍需先有 Gas。本执行器不补偿、不自动充值。 |
-| Delegation · 委托 | Arrange execution, authorization and fees with a provider separately. SelfSweep never switches to a provider or another entry point. 另行与服务方约定通道、授权和费用。本执行器不会自动登记、转委托或改走其他归集入口。 |
+## 1. 选择策略 · Settlement
 
-## 1. Rehearse without a key · 无私钥演练
+| `SWEEP_MODE` | `GAS_MODE` | 归集、费用与核对方式 |
+| --- | --- | --- |
+| `normal` | `manual` | **普通归集**用 `imputationall`，执行账号自付 Gas。国库须关闭仅事件模式。协议费按链上费率和豁免计算，核对 `Collect_token` 合约流水、通道累计转出和国库实收。Standard collection stores treasury records. |
+| `lean` | `manual` | **精简零补偿**是仓库模板默认值。`collectLean(treasury, token, paths, 0, 0, 0)` 协议费为零，执行账号自付 Gas，收款全额入库。核对 `LeanCollect` 事件。Lean collection pays the treasury in full. |
+| `lean` | `auto` | **精简带补偿**从本次收款中扣除一小部分，为执行账号补偿原生币，余款入库。核对 `LeanCollect` 的 `swept`、`paidOut` 和 `helperEth`。Opt in to capped reimbursement from proceeds. |
 
-Use Node.js 24 (minimum 22.19.0) and pnpm from the repository root. The first test uses a mock RPC. The copy preserves an existing `.dev.vars`. Check that file before continuing, or use a fresh checkout.
+两种精简归集都不写普通合约流水。`normal + auto` 无效。`GAS_MODE` 管补偿，`SCHEDULED` 管定时发起，`DRY_RUN` 管是否允许签名广播。
 
-在仓库根目录使用 Node.js 24（最低 22.19.0）和 pnpm。第一项测试使用模拟 RPC。复制命令会保留已有的 `.dev.vars`，如已有配置请先检查，或使用干净的工作目录。
+<a id="compensation"></a>
+### 补偿限制 · Reimbursement limits
+
+必须明确选择补偿并设置正数限额。例如在模拟配置的 `vars` 中使用以下字段。网页填写原生币数量，下载文件中的金额用 wei，示例 `1000000000000000` 表示 0.001 个原生币。请按自己的预算调整。
+
+```json
+{
+  "SWEEP_MODE": "lean",
+  "GAS_MODE": "auto",
+  "MAX_GAS_ADVANCE_WEI": "1000000000000000",
+  "MAX_ADVANCE_BPS": "100",
+  "DRY_RUN": "true"
+}
+```
+
+- 补偿目标 `gasAdvance` 按预估执行 Gas 乘以单价计算，实际费用可能更高或更低。合约执行后才有补偿，**执行账号零余额无法起步**。Base 的 L1 和 operator 费用计入签名前的网络费预算，不计入补偿目标。
+- SP 原生 USDSP 直接拆分。ERC-20 由合约通过 Hub 的 V2 直连池兑换原生币，预检核对路由、交易对、深度、报价、最少换出和截止时间。缺少合适的池、估气失败或超限时停止，不能依赖自动改走其他策略。
+- `MAX_GAS_ADVANCE_WEI` 限制预检的原生币补偿额，默认 `0`。`MAX_ADVANCE_BPS` 限制预估扣款占收款的比例，填 1 至 150 个基点，默认 100 即 1%。ERC-20 成交价可能变化，较低的报价比例不会改写合约上限。审阅时按合约最多扣 1.5% 核对 `maxTokenIn` 和 `minPayout`，同时查看预计入库 `net`。
+
+Reimbursement uses an execution gas estimate. The signer pays upfront. SP native proceeds split directly, while ERC-20 proceeds require a supported swap. A lower quote limit does not reduce the contract’s 1.5% swap ceiling. Check the minimum payout.
+
+## 2. 无私钥演练 · Rehearsal
+
+在仓库根目录使用 Node.js 24（最低 22.19.0）和 pnpm。先用模拟 RPC 跑一次测试。Use a clean checkout and start with a mock RPC.
 
 ```sh
 pnpm install --frozen-lockfile
 node --test --test-name-pattern='public executor dry run' test/lean-sweep.test.mjs
-cp -n docs/sweep.vars.example .dev.vars
 ```
 
-In `.dev.vars`, set `TREASURY` to the public address that owns a test channel and `EXECUTOR_ADDRESS` to a separate test wallet's public address. Replace `demo-000001` with the exact order name. Keep `DRY_RUN=true`, omit the signing key and webhook, and leave KV unbound. The next command reads the testnet RPC and prints one run. No transfer is required.
+**测试代币换原生币**可从 [TUSDT 演示](https://stapleport-selfsweep-lab.kflc.workers.dev/?asset=TUSDT&mode=fixed&lang=zh) 生成配置。手写时将 `MIN_SWEEP` 设为 JSON 字符串 `{"0x7B14492FBb6Aa8ADE9BDFf6fdFe8BeF5a4a1291d":"0.01"}`。选 `SWEEP_MODE=lean`、`GAS_MODE=auto`，设置正值的 `MAX_GAS_ADVANCE_WEI` 和 `MAX_ADVANCE_BPS`。页面里填的原生币金额会自动转成 wei。保持模拟模式，先看自己的报价、比例和费用预算。
 
-在 `.dev.vars` 填入测试通道所属的国库公开地址 `TREASURY` 和独立测试执行钱包的公开地址 `EXECUTOR_ADDRESS`。把 `demo-000001` 换成完整订单名，大小写须一致。保留 `DRY_RUN=true`，不填私钥和通知地址，不绑定 KV。以下命令只读测试链并打印一轮结果，无需转账。
+**使用网页配置**时，在测试链 `78756` 查询自己的国库和通道，选择「配置执行器」，填写独立执行账号公开地址，选定归集与费用策略。把下载的 `wrangler.sweep.local.jsonc` 放到仓库根目录。该文件包含通道编号，请保留在本地。核对 `vars`，尤其是通道、金额门槛和费用上限。下载配置默认 `DRY_RUN="true"`、`SCHEDULED="false"`。
+
+**手工配置**时可从模板复制。模板默认 `78756`、`demo-000001`、原生币门槛 `0.01`、`DRY_RUN="true"`、`SCHEDULED="true"`。替换 `TREASURY`、`EXECUTOR_ADDRESS` 和 `CHANNEL_ORDERS`。仅测试本地定时扫描时，也可将[本地变量样例](./sweep.vars.example)复制为 `.dev.vars`，填入两项公开地址后运行 `pnpm run dev:sweep`。该脚本读取仓库模板。
 
 ```sh
-node --input-type=module <<'JS'
-import { readFileSync } from 'node:fs'
-import { parseEnv } from 'node:util'
-import { executeTick } from './src/worker.js'
-const { TREASURY, EXECUTOR_ADDRESS, CHANNEL_ORDERS, MIN_SWEEP } =
-  parseEnv(readFileSync('.dev.vars', 'utf8'))
-const result = await executeTick({
-  CHAIN_IDS: '78756', DRY_RUN: 'true',
-  TREASURY, EXECUTOR_ADDRESS, CHANNEL_ORDERS, MIN_SWEEP
-})
-console.log(JSON.stringify(result, null, 2))
-JS
+cp -n wrangler.sweep.jsonc wrangler.sweep.local.jsonc
 ```
 
-Check `chains[].status`, `groups` and `errors`. For example, two distinct channels holding 0.006 and 0.004 native units meet the 0.01 threshold together. Empty channels give `below_threshold` and skip gas checks. Only `dry_run` means a group passed preflight. Verify the amount, token, path count, gas estimate and zero advance in the log. `sweeps` stays empty.
-
-看 `chains[].status`、`groups` 和 `errors`。例如两个不同通道各有 0.006 和 0.004 个原生币，合计达到 0.01 的门槛。空通道会返回 `below_threshold`，尚未检查 Gas。只有分组出现 `dry_run` 才表示预检通过。核对日志中的金额、币种、路径数、预估 Gas 和零垫付，`sweeps` 应为空。
-
-To exercise the local scheduler, start the Worker, then run the two requests in another terminal. Use the port printed by Wrangler. Restart after edits to `.dev.vars`.
-
-测试本地调度时，先启动 Worker，再在另一个终端运行两条请求。端口以 Wrangler 输出为准。改动 `.dev.vars` 后重启。
+下列命令统一使用本地 JSONC 文件。首次演练使用干净的工作目录，避免其他本地变量覆盖配置。不要配置私钥、通知地址或可选 KV。要演练定时批次，暂将文件中的 `SCHEDULED` 设为 `"true"`，保持 `DRY_RUN="true"`。
 
 ```sh
-pnpm run dev:sweep
+pnpm exec wrangler dev --config wrangler.sweep.local.jsonc --test-scheduled
 ```
+
+另开终端，按 Wrangler 输出调整端口。先查看 `/health`，确认 `dryRun` 和 `scheduled` 均为 `true`，再调用本地调度入口。`configured` 只检查是否填写了国库和通道。
 
 ```sh
 curl -fsS http://127.0.0.1:8787/health
 curl -fsS 'http://127.0.0.1:8787/__scheduled?cron=*/5+*+*+*+*'
 ```
 
-Check `dryRun: true`, `chains`, `channels` and `tokensByChain` first. `configured` only checks treasury and channel presence. `/__scheduled` is local only. Its response acknowledges the trigger. Check the Worker log for the outcome.
+`/__scheduled` 仅供本地测试，响应表示已触发。查看 Worker 日志中的链、资产、通道数、Gas 预算与补偿。余额不足时不会进入归集预检。需要按通道核对具体金额时可通过[控制接口](./control.md)查看模拟计划。
 
-先核对 `dryRun: true`、链号、通道数和 `tokensByChain`。`configured` 只检查国库和通道是否已填。`/__scheduled` 仅供本地测试，响应只代表调度已触发，执行结果看 Worker 日志。
+Place the downloaded configuration in the repository root. Keep `DRY_RUN="true"`. For a local cron rehearsal, enable `SCHEDULED` and check `/health` before triggering the schedule. The download starts with scheduling off, while the repository template starts with it on.
 
-## 2. Configure and check · 配置与预检
+## 3. 资金与频率限制 · Limits
 
-| Setting / 配置 | Behavior / 行为 |
+| 配置 | 默认与行为 |
 | --- | --- |
-| `CHAIN_IDS` | Comma-separated IDs. Check each RPC and Hub against [registry.json](../registry.json). For an unlisted chain supply both `RPC_URL_<id>` and `IMPUTATIONS_<id>`. 逗号分隔链号，逐链核对 RPC 和 Hub。未收录的链须同时指定两项。 |
-| `CHANNEL_ORDERS` | Comma-separated, case-sensitive full names take precedence. For a range, clear this field and set `CHANNEL_SECRET`, `CHANNEL_FROM`, `CHANNEL_TO` (inclusive, up to 200 names such as `demo-000001`). 逗号分隔的完整订单名优先，区分大小写。用号段时先清空该项，按前缀加六位编号生成，首尾都包含，最多 200 个。 |
-| `MIN_SWEEP` | JSON in asset units, e.g. `{"native":"0.01"}`. Use ERC-20 contract addresses as keys. Balances are summed per token across unique nonempty paths. 按币种汇总非空通道余额，路径去重。填写币种单位的金额，代币用合约地址作键。 |
-| `MIN_SWEEP_<id>` | Replaces the whole map. With no usable entries, the global map falls back to 0.01 native units, while a chain override skips that chain. 按链整表替换。全局表无有效项时回落为原生币 0.01，链级覆盖表无有效项则跳过该链。 |
-| `MAX_GAS_PRICE_WEI` | Default 50,000,000,000 wei. Override per chain with `MAX_GAS_PRICE_WEI_<id>`. 默认单价上限 50 gwei，可按链覆盖。 |
-| `GAS_BUFFER_X10` | Default 12. Native sweeps must cover 1.2 × estimated gas cost. ERC-20 amounts use their own thresholds, with no comparison to gas in wei. Failed decimals reads skip that asset. 原生币默认需覆盖预估网络费的 1.2 倍。ERC-20 不与原生币 wei 比价，需自行设定合理门槛，精度读取失败则跳过。 |
-| `WALLET_GAS_RESERVE_X` | Default 3. Even a dry run checks the executor's native balance against 3 × estimated cost. 默认执行钱包须有预估网络费三倍的原生币，演练同样检查。 |
-| `MAX_TX_PER_TICK`, `TICK_LOCK_SECONDS` | Default one group per chain per run, rotating tokens. The 55-second lock is local to one isolate. 默认每链每轮尝试一组，按币种轮转。55 秒锁只在单个运行实例内生效。 |
+| `CHAIN_IDS` | 逗号分隔，逐链核对 [registry.json](../registry.json)。可用 `RPC_URL_<id>` 和 `IMPUTATIONS_<id>` 指定节点和 Hub。含访问凭据的 RPC 地址用私有 Secret。 |
+| `CHANNEL_ORDERS` | 完整通道编号，逗号分隔，区分大小写并去重。使用号段时先清空此项，再填 `CHANNEL_SECRET`、`CHANNEL_FROM`、`CHANNEL_TO`。前缀后接六位编号，含首尾，最多 200 个。 |
+| `MIN_SWEEP` | 按资产单位填写 JSON，如 `{"native":"0.01"}`。ERC-20 用合约地址作键。全局无有效项则回落到原生币 0.01，`MIN_SWEEP_<id>` 整表替换，无有效项时跳过该链。 |
+| `MAX_GAS_PRICE_WEI`、`MAX_FEE_WEI` | 预检的 Gas 单价上限默认 `50000000000` wei，单笔网络费预算上限默认 `10000000000000000` wei。Gas 限额按估算加 20%，Base 另含 L1 和 operator 预算。 |
+| `WALLET_GAS_RESERVE_X`、`GAS_BUFFER_X10` | 执行账号默认需预留单笔预算的 3 倍。原生币预计入库须覆盖预算的 1.2 倍。ERC-20 单独设置资产门槛，不与原生币 wei 直接比较。 |
+| `DAILY_LIMIT`、`MIN_INTERVAL_MINUTES` | 同一执行器每链默认每 UTC 日最多预登记 24 笔，最小间隔 5 分钟。控制台提交与定时批次共用。广播结果不明仍占用额度，跨日仍检查间隔。 |
+| `DELAY_MINUTES` | 默认 0。仅批次扫描从首次观察到同一批达标时计时，到期后在后续轮询处理。通道排序或成员、门槛、执行账号或演练状态变化可能重新计时。控制台单通道触发无需等待该延迟。 |
+| `MAX_TX_PER_TICK`、`TICK_LOCK_SECONDS` | 默认每链每轮尝试一组，按资产轮转。55 秒锁只管当前运行实例。持久化的同链在途检查仍然生效。 |
 
-| Result / 结果 | What to check / 排查 |
+批次扫描按同一资产选余额最大的最多 10 条非空路径，再检查合计是否达标。例如两条路径各有 0.006 和 0.004 个原生币，合计达到 0.01。控制台单笔只检查一条路径。策略、补偿上限、Gas 单价、单笔预算、次数、间隔和延迟均可按链号后缀覆盖，如 `MAX_FEE_WEI_8453`。
+
+私有 Worker 在 Durable Object 内按链和资产保存计时、轮转和失败冷却。确认一笔只清除对应资产的等待。预检失败后，同一批次跳过后续 6 次有效扫描。限频、当日达到上限、交易待核或执行器忙等情况不触发该冷却。关闭定时扫描后仍会检查已提交的交易。`/internal/tick` 是独立的授权触发入口。
+
+Each scheduled batch includes up to ten funded paths for one asset. Interactive previews use a single path. Both routes share per-chain UTC limits, minimum spacing and pending transaction checks. The batch delay applies only to polling.
+
+## 4. 部署与升级 · Deploy and upgrade
+
+1. 确认已停止旧调度并核对在途回执。升级时同步更新链表与代码，保留 [`src/private.js`](../src/private.js) 入口、`SWEEP_ENGINE` 自绑定和 `MerchantSigner` 的 SQLite Durable Object 迁移。私有 Worker 默认关闭公开域名和预览地址，不添加公网路由。
+2. 在 `wrangler.sweep.local.jsonc` 里选好运行方式。仅网页触发用 `SCHEDULED="false"`，自动扫描用 `"true"`，默认 cron 每五分钟一次。保留 `DRY_RUN="true"` 部署观察。需要控制台时再按[网关与令牌配置](./control.md)部署可选的 connected Worker。
+
+```sh
+pnpm exec wrangler deploy --config wrangler.sweep.local.jsonc
+```
+
+3. 仅在准备实发时运行下方命令，将独立 Gas 钱包的私钥交互写入私有 Worker Secret。建议保留 `EXECUTOR_ADDRESS`，实发时会与签名地址核对。演练使用公开地址，不验证私钥是否匹配。
+
+```sh
+pnpm exec wrangler secret put SWEEP_PRIVATE_KEY --config wrangler.sweep.local.jsonc
+```
+
+4. 核对模拟计划和限额后，在**同一文件**中显式设置 `DRY_RUN="false"`，重新运行第一条部署命令。启用调度后，达标批次可自动发起。暂停新广播时恢复 `"true"` 并重新部署，已提交交易仍可上链。`SCHEDULED="false"` 只暂停定时发起，仍会复核在途回执，也仍可由授权调用方触发。
+
+`pnpm run deploy:sweep` 使用仓库模板，不读取下载文件。`pnpm run deploy` 部署默认公开站。升级期间不要重建或更换有待核记录的私有实例。旧内存记录无法由新实例自动还原。
+
+Deploy with the same `--config` file you edited. Start in observation mode. For live execution, add `SWEEP_PRIVATE_KEY` to the private Worker, explicitly set `DRY_RUN="false"` and redeploy. To pause new broadcasts, restore `"true"` and redeploy. Keep only one scheduler for the same channels.
+
+## 5. 回执与排查 · Receipts and troubleshooting
+
+[WorkerKit](../src/portable/worker-kit/merchant-dispatch.js) 在同一条链串行处理。签名前复查区块、模拟、费用、余额和 nonce。签名后先将本地计算的交易哈希及元数据持久化，再尝试一次广播。结果不明时不自动重发。通过[控制接口](./control.md)查看 `pendingTx`、`pendingStatus`。保留原链与 Hub 配置，核对最终区块、回执、通道和国库实际入账。
+
+| 结果或通知 | 处理 |
 | --- | --- |
-| `not_configured` | Read `reason`. Check both public addresses for a keyless run. 查看原因，无钥演练需两个有效的非零公开地址。 |
-| `no_chain`, `chain_mismatch`, `error` | Compare RPC `eth_chainId` and Hub deployment. 核对 RPC 返回的链号和该链合约地址。 |
-| `implementation_unverified`, `auth_denied` | Hub `logicOf(0xd8af2e8f)` must be nonzero. If `collect_auth` is nonzero, only the treasury or its named executor may call. 核对 Hub 已注册该入口，且国库允许该执行地址归集。 |
-| `no_group`, `simulate_revert` | Known V3-only assets are skipped. If `eth_estimateGas` and the fallback `eth_call` both fail, check routing and liquidity. 估算失败时用 `eth_call` 复核，两者都失败则跳过。检查代币路由和池深，已识别的仅 V3 资产会跳过。 |
-| `gas_price_cap`, `gas_reserve`, `unprofitable` | Check the price cap, executor balance and native amount respectively. 分别核对单价上限、执行钱包余额、可归集的原生币金额。 |
-| `tick_locked`, `pending_tx`, `nonce_mismatch` | Check prior runs and receipts before retrying. Pending and latest nonces are compared only before live signing. 先查上一轮和在途交易回执，实发签名前才会比较待处理和最新 nonce。 |
+| `not_configured`、`policy_invalid`、`invalid_limits` | 核对两个不同的非零地址、策略、正数限额和布尔字符串。 |
+| `below_threshold`、`delayed`、`daily_limit`、`interval` | 检查达标资产、批次和等待时间。`dry_run` 表示演练预检通过，未签名广播。 |
+| `implementation_unverified`、`auth_denied`、`event_mode` | 检查链号、Hub 入口和国库设置。`collect_auth` 非零时，独立执行账号须与指定地址相同。普通归集需可读取合约流水。 |
+| `gas_reserve`、`fee_cap`、`unprofitable` | 核对执行账号原生币余额、单笔费用预算和预计入库。`share_cap` 或 `advance_cap` 说明补偿超过配置限制。 |
+| `sweep_sent`、`sweep_confirmed` | 前者只表示广播。后者要求最终确认并通过相应模式的归集核验。 |
+| `submission_unknown`、`pending_tx`、`nonce_mismatch` | 先核对同链执行账号的交易记录，禁止盲目重试。 |
+| `sweep_review`、`sweep_empty`、`sweep_failed`、`sweep_unconfirmed` | 分别表示需人工核实、未核实有效归集、回滚、超过 24 小时仍未确认。记录仍保留，同链新交易会受阻。先查回执和国库实收，只有核验成功才自动清除待核记录。 |
 
-## 3. Deploy or upgrade · 部署与升级
+可选 `WEBHOOK_URL` 接收 JSON 通知。另绑 `STATE` KV 后，批次轮询为每条路径和资产建立基线，`arrival` 报告后续累计收款增量，可能合并多笔到账并包含原始通道编号。演练也可更新 KV 和发送通知。独立保存交易哈希和业务账目。
 
-1. Stop previous schedulers and check outstanding receipts. Update the code and registry together. The private Worker `collect-sweep-private` runs every five minutes with `workers_dev` and `preview_urls` disabled. Keep it private.
+私有调用方可用 `GET /status` 加 `x-status-token` 匹配 `STATUS_TOKEN` 查询内存中的最近一轮，未授权返回 404。`/internal/tick` 用 `x-internal-token` 匹配 `INTERNAL_TICK_TOKEN`，`GET` 查最近一轮，`POST` 主动触发整轮，未授权返回 401。两者均不通过 connected 网关公开。
 
-   停止旧调度，核对在途回执，一起更新代码和链表。私有 Worker 默认每五分钟运行一次，关闭公开域名和预览地址。不要为它增加公开路由。
-2. Copy the verified **public** settings into `wrangler.sweep.jsonc`. Local `.dev.vars` does not configure deployment. Set `DRY_RUN` to `"true"`, run `pnpm run deploy:sweep` and review several runs.
-
-   将已核对的**公开参数**写入私有 Worker 配置。本地演练文件不会随部署生效。先用演练模式部署，检查多轮结果。
-3. For live sweeps only, run `pnpm exec wrangler secret put SWEEP_PRIVATE_KEY --config wrangler.sweep.jsonc`. Enter the dedicated gas wallet key at the prompt. Never put it in source, plain variables or site assets. Keep `EXECUTOR_ADDRESS` set to catch a mismatch. Then explicitly set `DRY_RUN` to `"false"` and redeploy with `pnpm run deploy:sweep`.
-
-   只有准备实发时，才通过上面的交互命令把独立 Gas 钱包私钥存入私有 Worker 的 Secret。不要写进源码、普通变量、公开站或网关。建议保留执行地址，地址不匹配时会停止。显式设置 `DRY_RUN="false"` 并重新部署后才可能广播。
-4. Check the first transaction's `LeanCollect` event and the treasury's actual proceeds. To pause new broadcasts, restore `"true"` and redeploy. Already submitted transactions can still settle.
-
-   首笔交易核对事件及国库实收。要暂停新广播，恢复演练模式并重新部署，已提交的交易仍可能上链。
-
-## 4. Status and notifications · 状态与通知
-
-- Private callers can use `GET /status` with `x-status-token` matching the `STATUS_TOKEN` secret. Missing or wrong credentials return 404. For a separate scheduler, disable cron first. `POST /internal/tick` triggers a run and `GET` reads `last_run`. Both require `x-internal-token` matching `INTERNAL_TICK_TOKEN` or return 401.
-
-  私有调用方可凭状态令牌读取最近一轮，状态令牌未配置或不匹配返回 404。改用外部调度前先停用自带定时器。内部触发和查询均需内部令牌，否则返回 401。
-- `WEBHOOK_URL` enables JSON POSTs. `sweep_sent` means broadcast. `sweep_confirmed` requires a matching Hub, treasury, token and paths, positive `paidOut` and zero `helperEth`. Other outcomes are `sweep_empty` (no valid collection), `sweep_failed` (reverted) and `sweep_unconfirmed` (pending after 24 hours). Save transaction hashes separately. Restarts can clear the last run and pending receipts.
-
-  通知区分已广播、有效归集、成功但无有效归集、回滚和超过 24 小时仍待确认。核对事件来源、国库、代币、路径、正数实付和零补偿。最近一轮和待查回执保存在内存中，重启可能丢失通知，请独立留存交易哈希。
-- Optional `STATE` KV stores arrival baselines. Each new channel and token starts with a baseline. Later `arrival` events report the aggregate increase in `received` since the previous poll. Verify individual deposits and finality separately. Webhooks and KV writes can run during rehearsal.
-
-  可选的 `STATE` KV 为各通道和币种首次建基线，此后只报告两次轮询之间的累计增量。演练也可能更新 KV 和发送通知。多笔充值可能合并，逐笔入账和最终确认需另行核对。
+The private Worker saves the hash before one broadcast attempt. A pending or uncertain result blocks further submissions on that chain. Check finalized receipts and treasury proceeds before retrying. Webhooks may run during rehearsal.

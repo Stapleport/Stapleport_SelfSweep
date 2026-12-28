@@ -34,3 +34,19 @@ export const markets = Object.freeze([
 ])
 export const networks = Object.freeze(Object.fromEntries(markets.map(m => [m.chainId, m])))
 export const testnet = markets[0]
+export const testToken = Object.freeze({
+  ...testnet, asset: 'TUSDT', decimals: 18,
+  token: getAddress(registry.chains[testnet.chainId].Test_usdt),
+  readRpc: '/rpc/78756/tusdt',
+})
+export const availableAssets = Object.freeze([testnet, testToken, ...markets.slice(1)])
+
+export function marketKey(network) {
+  return network.chainId === testToken.chainId && network.asset === testToken.asset
+    ? '78756-tusdt' : String(network.chainId)
+}
+
+export function marketForKey(key) {
+  const value = typeof key === 'number' ? String(key) : key
+  return availableAssets.find(m => marketKey(m) === value)
+}

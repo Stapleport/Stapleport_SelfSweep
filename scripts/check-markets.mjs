@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { toFunctionSelector } from 'viem'
 import { orderToPath } from '@stapleport/collect-kit'
 import { createReader, hubAbi } from '../site/chain-read.js'
-import { markets, testnet } from '../site/networks.js'
+import { markets, testnet, availableAssets } from '../site/networks.js'
 
 const [base, ...rest] = process.argv.slice(2)
 assert.equal(rest.length, 0, 'Usage: node scripts/check-markets.mjs [origin]')
@@ -31,9 +31,10 @@ if (origin) {
   const info = await api('/api/v1/network')
   assert.equal(info.chainId, testnet.chainId)
   assert.deepEqual(info.networks, markets)
+  assert.deepEqual(info.assets, availableAssets)
 }
 
-for (const network of markets) {
+for (const network of availableAssets) {
   const { chainId, asset, token, hub, logAddress } = network
   try {
     const reader = createReader(network, { viaWorker: Boolean(origin), origin })
@@ -49,8 +50,8 @@ for (const network of markets) {
     assert.equal(derived, address)
     for (const implementation of implementations) assert(BigInt(implementation) > 0n)
     if (origin) {
-      const channel = await api('/api/v1/channel', { chainId, treasury, path })
-      const page = await api('/api/v1/logs', { chainId, treasury, offset: 0 })
+      const channel = await api('/api/v1/channel', { chainId, asset, treasury, path })
+      const page = await api('/api/v1/logs', { chainId, asset, treasury, offset: 0 })
       for (const data of [channel, page]) {
         for (const [k, v] of Object.entries({ chainId, token, asset, hub, logAddress, treasury })) assert.equal(data[k], v)
         assert.equal(data.logError, null)
@@ -63,6 +64,6 @@ for (const network of markets) {
     console.log('OK', chainId, asset, '#' + blockNumber, address)
   } catch (error) {
     process.exitCode = 1
-    console.error('FAILED', chainId, error.message, error.cause?.details ?? '')
+    console.error('FAILED', chainId, asset, error.message, error.cause?.details ?? '')
   }
 }

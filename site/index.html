@@ -43,7 +43,7 @@
     </div>
     <div class="tools">
       <a class="quiet" id="apiLink" target="_blank" rel="noopener noreferrer"><svg><use href="#book"/></svg><span data-en="API docs">接口文档</span></a>
-      <a class="quiet" data-faucet target="_blank" rel="noopener noreferrer"><svg><use href="#drop"/></svg><span data-en="Get test USDSP">领取测试币</span><svg><use href="#out"/></svg></a>
+      <a class="quiet" data-faucet target="_blank" rel="noopener noreferrer"><svg><use href="#drop"/></svg><span data-en="Get test tokens">领取测试币</span><svg><use href="#out"/></svg></a>
       <a class="quiet" id="repoLink" href="https://github.com/Stapleport/Stapleport_SelfSweep" target="_blank" rel="noopener noreferrer">GitHub<svg><use href="#out"/></svg></a>
     </div>
   </div>
@@ -105,7 +105,93 @@
     </section>
   </div>
   <section class="card action">
-    <div class="row heading"><h2><b>03</b><span data-en="Sweep with a wallet">钱包归集</span></h2><span id="auth"></span></div>
+    <div class="row heading"><h2><b>03</b><span data-en="How to sweep">归集方式</span></h2><span id="auth"></span></div>
+    <div class="methods" role="group" aria-label="Sweep provider">
+      <button id="selfMethod" aria-pressed="true" aria-controls="selfPanel"><svg><use href="#cube"/></svg><span><strong data-en="My executor">自托管执行器</strong><small data-en="Sign on your private Worker">由自己的私有服务签名</small></span></button>
+      <button id="walletMethod" aria-pressed="false" aria-controls="walletPanel"><svg><use href="#wallet"/></svg><span><strong data-en="Manual wallet">钱包手动归集</strong><small data-en="Approve each transaction">每次用钱包确认</small></span></button>
+      <button id="serviceMethod" aria-pressed="false" aria-controls="servicePanel"><svg><use href="#redo"/></svg><span><strong data-en="Stapleport service">SP 代归集</strong><small data-en="Register for future receipts">登记后由服务跟进新收款</small></span></button>
+    </div>
+    <section id="selfPanel" class="method-body">
+      <div class="row engine-intro">
+        <div class="mode-links" role="group" aria-label="Executor setup">
+          <button class="link" id="setupExecutor" aria-pressed="true" data-en="Set up an executor">配置执行器</button>
+          <button class="link" id="linkExecutor" aria-pressed="false" data-en="Connect my executor">连接已有执行器</button>
+        </div>
+        <a class="link" target="_blank" rel="noopener noreferrer" id="executorLink"><span data-en="Private deployment">部署说明</span><svg><use href="#out"/></svg></a>
+      </div>
+      <div id="setupPanel">
+        <div class="setup-fields">
+          <div>
+            <label for="operator" data-en="Executor address · public">执行账号公开地址</label>
+            <input id="operator" type="text" spellcheck="false" autocomplete="off" autocapitalize="none" placeholder="0x…">
+          </div>
+          <div>
+            <label for="strategy" data-en="Settlement and records">归集与费用</label>
+            <select id="strategy">
+              <option value="normal" data-en="Standard · pay gas yourself">普通归集 · 自备 Gas</option>
+              <option value="lean" data-en="Lean · pay gas yourself">精简归集 · 自备 Gas</option>
+              <option value="reimburse" data-en="Lean · reimburse from receipts">精简归集 · 从收款中补偿原生币</option>
+            </select>
+          </div>
+        </div>
+        <p class="hint" id="strategyHint"></p>
+        <div id="limits" class="setup-fields" hidden>
+          <div><label id="advanceLabel" for="advance"></label><input id="advance" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
+          <div><label for="share" data-en="Quoted share limit · 1 to 150 bps">预估扣款比例上限 · 1 至 150 基点</label><input id="share" type="text" inputmode="numeric" value="100" maxlength="3"></div>
+        </div>
+        <div class="row operator-info" id="operatorInfo" hidden>
+          <code id="operatorFunds" aria-live="polite"></code>
+          <button class="link" id="fundOperator"><svg><use href="#drop"/></svg><span data-en="Get 1 test USDSP for gas">给执行账号领取 1 USDSP</span></button>
+        </div>
+        <div class="row action-row">
+          <div>
+            <p class="hint" id="setupNote"></p>
+            <p class="hint" data-en="The file starts in preview mode. Store the gas key in your private Worker only. Never paste keys here.">配置默认仅模拟。执行私钥只存入你自己的私有 Worker，此处请勿输入任何私钥。</p>
+          </div>
+          <button class="btn primary" id="downloadConfig"><span data-en="Download config">下载执行器配置</span><svg><use href="#arrow"/></svg></button>
+        </div>
+      </div>
+      <div id="remotePanel" hidden>
+        <div class="setup-fields">
+          <div>
+            <div class="row"><label for="executorUrl" data-en="Executor gateway URL">执行器网关网址</label><button class="link" id="sameOrigin" data-en="Use this domain">使用本站域名</button></div>
+            <input id="executorUrl" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://sweep.example.com">
+          </div>
+          <div>
+            <label for="controlToken" data-en="Control token · never a private key">控制令牌 · 请勿填私钥</label>
+            <input id="controlToken" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ssx_…">
+          </div>
+        </div>
+        <div class="row action-row">
+          <div>
+            <p class="hint" id="remoteNote"></p>
+            <a class="link" id="controlLink" target="_blank" rel="noopener noreferrer"><span data-en="Gateway and token setup">网关与令牌配置</span><svg><use href="#out"/></svg></a>
+          </div>
+          <button class="btn primary" id="checkExecutor"><span data-en="Check executor">核对执行器</span><svg><use href="#arrow"/></svg></button>
+        </div>
+        <div id="remoteSummary" class="signer" hidden>
+          <div class="row"><strong id="remoteState"></strong><button class="link" id="forgetExecutor" data-en="Disconnect">断开连接</button></div>
+          <div class="signer-address"><code id="remoteAddress"></code><button class="icon" id="copyOperator" aria-label="Copy executor"><svg><use href="#copy"/></svg></button></div>
+          <dl id="remoteDetails"></dl>
+          <div class="row action-row">
+            <div><p class="hint" id="remoteReady"></p><button class="link" id="fundRemote" hidden><svg><use href="#drop"/></svg><span data-en="Get 1 test USDSP for gas">给执行账号领取 1 USDSP</span></button></div>
+            <button class="btn primary" id="previewRemote" data-en="Preview sweep">预览归集</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="servicePanel" class="method-body" hidden>
+      <p class="hint" data-en="Stapleport monitors new deposits to the registered address. The service pays gas upfront and may recover costs from proceeds. No private key or wallet connection is needed.">登记地址后，Stapleport 跟进后续新增收款。服务先付 Gas，归集时可能从收款中扣除补偿。无需提供私钥或连接钱包。</p>
+      <p class="hint" data-en="Register before testing a payment. The existing balance becomes the baseline. Registration alone does not sweep it.">建议先登记再测试付款。首次登记时，已有余额会计入基线，单靠登记不会触发这部分归集。</p>
+      <div class="row action-row">
+        <div>
+          <p id="serviceStatus" class="hint" role="status"></p>
+          <a class="link" href="https://collect.stapleport.com/#/managed/teach" target="_blank" rel="noopener noreferrer"><span data-en="Service guide">查看代归集规则</span><svg><use href="#out"/></svg></a>
+        </div>
+        <button id="register" class="btn primary" data-en="Review registration">核对登记信息</button>
+      </div>
+    </section>
+    <section id="walletPanel" class="method-body" hidden>
     <div class="signer">
       <div class="signer-head">
         <div class="signer-id">
@@ -124,7 +210,6 @@
       </div>
       <div class="signer-foot">
         <p id="signerNote" data-en="Your wallet signs the transaction and pays gas. Keep your private key in your wallet.">连接的钱包负责签名和支付 Gas，私钥由钱包保管，无需在网页输入。</p>
-        <a class="link" target="_blank" rel="noopener noreferrer" id="executorLink"><span data-en="Automate privately">自托管自动执行</span><svg><use href="#out"/></svg></a>
       </div>
       <button class="link" id="fundSigner" hidden><svg><use href="#drop"/></svg><span data-en="Get 1 test USDSP for signer gas">给执行钱包领取 1 USDSP 支付 Gas</span></button>
     </div>
@@ -136,6 +221,7 @@
       <button class="btn primary" id="preview" disabled><span data-en="Preview sweep">预览归集</span><svg><use href="#arrow"/></svg></button>
     </div>
     <p class="hint" id="actionHint" data-en="Use a separate wallet with test USDSP for gas. Preview fees before signing.">可使用独立执行钱包支付 Gas。签名前会模拟交易，列出费用与预计入库金额。</p>
+    </section>
     <div id="claimResult" role="status" hidden></div>
     <div id="transaction" role="status" hidden>
       <strong id="txState"></strong>
@@ -165,8 +251,9 @@
   <div class="row"><h2 data-en="Test the whole flow">完整测试流程</h2><button class="icon" aria-label="Close" data-close><svg><use href="#close"/></svg></button></div>
   <ol id="testGuide">
     <li data-en="Enter your test treasury address and a stable ID per user. Keep that mapping in your system. The preview example is read-only.">填入自己的测试国库地址。每位用户分配一个固定编号，在自己的系统保存对应关系。示例只供查看。</li>
-    <li data-en="For orders, start a fresh 1 USDSP invoice and keep its ID. Confirm “Send 1 test USDSP” to fund the payment address. Fund the signer separately for gas.">订单模式可新建一笔 1 USDSP 的订单并保存编号。确认“转入 1 测试币”来模拟付款，执行钱包也可单独领取测试币付 Gas。</li>
-    <li data-en="Refresh after finality. Connect a permitted wallet, switch to SP Testnet, preview Standard and confirm the details in your wallet.">等待最终确认后刷新，连接有归集权限的钱包，切到 SP 测试链。选择普通归集，预览并在钱包中确认。</li>
+    <li data-en="Choose 1 USDSP to test native payments or 1,000 TUSDT to test a token swap. Save the order ID. Only send USDSP to the signer for initial gas.">选 USDSP 可模拟支付 1 个原生币，选 TUSDT 可转入 1,000 个测试代币。订单请保存编号。执行账号启动时另领 USDSP 支付 Gas。</li>
+    <li data-en="To reimburse gas, choose TUSDT, deploy a private executor with Lean reimbursement and set both caps. In preview, compare the sale amount, treasury proceeds and USDSP reimbursement.">测试代币补偿时，选 TUSDT 和「自托管执行器」，选精简归集的补偿策略并配置两项上限。连接部署好的执行器，预览卖出数量、国库净收和 USDSP 补偿。</li>
+    <li data-en="For a quick test, choose Manual wallet, switch to SP Testnet and preview a Standard sweep. To sign privately, deploy an executor and connect its gateway. For Stapleport service, register before paying.">快速测试可选「钱包手动归集」，切到 SP 测试链后预览普通归集。自托管时先部署自己的执行器，再连接网关。选择 SP 代归集时请在付款前登记。</li>
     <li data-en="Verify the treasury record. Two deposits before the first sweep can become one record. Later native transfers can forward automatically on an activated channel. Try Lean on a new channel to compare its receipt.">核对国库合约流水。首次归集前的两笔转入可能合并成一条记录。通道激活后，原生币再转入可能立即入库。换新通道可对比精简归集回执。</li>
   </ol>
   <p id="liveGuide" hidden data-en="Mainnet uses real assets. Check the network, token contract, treasury and payment address. Save the ID. Start with a small transfer and wait for finality before previewing a sweep. Verify gas, fees and the destination in your wallet.">正式网使用真实资产。先核对网络、代币合约、国库及收款地址并保存编号。小额转入，等待最终确认后再预览归集。在钱包核对网络费、扣费和目标地址。</p>
@@ -184,11 +271,17 @@
   <p data-en="Transfers and fees use real assets. Confirm the chain and asset even if the address looks familiar. This clears the current demo. Your wallet stays on its current network.">转账和网络费均使用真实资产。即使地址相同，也需核对链和资产。切换会清空当前演示，钱包网络保持不变。</p>
   <div class="row"><button class="quiet" data-close data-en="Cancel">取消</button><button id="acceptMarket" class="btn primary" data-en="Use mainnet">确认使用正式网</button></div>
 </dialog>
+<dialog id="registration">
+  <h2 data-en="Register with Stapleport">确认向 SP 登记通道</h2>
+  <dl id="serviceReview"></dl>
+  <p data-en="Send this network, treasury, channel ID and asset to api.stapleport.com. Channel activity may be publicly listed. New receipts are checked for eligibility. Registration does not guarantee a sweep.">将向 api.stapleport.com 提交以上网络、国库地址、通道编号和资产。通道收款情况可能公开显示。仅后续新增收款触发检查，是否归集取决于余额、权限和费用。</p>
+  <div class="row"><button class="quiet" data-close data-en="Cancel">取消</button><button class="btn primary" id="confirmRegistration" data-en="Register channel">确认登记</button></div>
+</dialog>
 <dialog id="claim">
   <h2 id="claimTitle"></h2>
   <dl id="claimReview"></dl>
-  <p data-en="The public faucet receives this address and sends 1 test USDSP on network 78756. Limits apply. No wallet signature is required.">将向公开水龙头提供此地址，在 78756 上转入 1 个测试 USDSP。额度以水龙头为准，无需钱包签名。</p>
-  <div class="row"><button class="quiet" data-close data-en="Cancel">取消</button><button id="claimConfirm" class="btn primary" data-en="Confirm 1 test USDSP">确认领取 1 测试币</button></div>
+  <p data-en="The public faucet receives this address on 78756. Limits apply. Wait for finality before requesting again. No wallet signature required.">将向公开水龙头提交此测试链地址。额度以水龙头为准，无需钱包签名。请等最终确认后再操作。</p>
+  <div class="row"><button class="quiet" data-close data-en="Cancel">取消</button><button id="claimConfirm" class="btn primary">确认领取</button></div>
 </dialog>
 <div id="toast" role="status" hidden></div>
 </body>

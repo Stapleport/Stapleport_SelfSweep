@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "selfsweep-connected",
+  "main": "site/connected.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node scripts/build-site.mjs", "watch_dir": "site" },
+  "assets": { "directory": "./dist", "html_handling": "auto-trailing-slash" },
+  "services": [{ "binding": "SELF_SWEEP", "service": "collect-sweep-private" }],
+  "vars": { "CONSOLE_ORIGIN": "" }
+}

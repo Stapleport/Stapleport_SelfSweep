@@ -1,5 +1,8 @@
 import { parseCsvList, parseMinSweep, isAddress, walletAddress } from './config.js';
 
+import { dispatchLimits } from './limits.js';
+import { sweepPolicy } from './policy.js';
+
 const PLACEHOLDER_SECRET = '<SET_ME>';
 
 const trimmed = (v) => String(v ?? '').trim();
@@ -65,6 +68,10 @@ export function validateSweepConfig(config) {
     }
   }
 
+  for (const id of chainIds) {
+    if (!dispatchLimits(cfg, id)) errors.push('链 ' + id + ' 手续费上限、次数、间隔或执行开关无效');
+    if (!sweepPolicy(cfg, id).ok) errors.push('链 ' + id + ' 归集配置无效。自动补给须用精简归集，设置正的 MAX_GAS_ADVANCE_WEI 和 1 到 150 之间的 MAX_ADVANCE_BPS。');
+  }
   checkThresholdMap(cfg.MIN_SWEEP, 'MIN_SWEEP', errors);
 
   if (trimmed(cfg.GAS_BUFFER_X10) !== '' && !isPositiveInt(cfg.GAS_BUFFER_X10)) {

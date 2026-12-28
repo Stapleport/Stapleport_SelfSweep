@@ -1,7 +1,15 @@
 /*
-  Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self' https://rpc-test.stapleport.com https://faucet.stapleport.com https://rpc.stapleport.com https://bsc-rpc.publicnode.com https://ethereum-rpc.publicnode.com https://base-rpc.publicnode.com https://arb1.arbitrum.io; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; object-src 'none'
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Cache-Control: no-cache
+
+/
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'; connect-src 'self' https://rpc-test.stapleport.com https://faucet.stapleport.com https://api.stapleport.com https://rpc.stapleport.com https://bsc-rpc.publicnode.com https://ethereum-rpc.publicnode.com https://base-rpc.publicnode.com https://arb1.arbitrum.io; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; object-src 'none'
+
+/index.html
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'; connect-src 'self' https://rpc-test.stapleport.com https://faucet.stapleport.com https://api.stapleport.com https://rpc.stapleport.com https://bsc-rpc.publicnode.com https://ethereum-rpc.publicnode.com https://base-rpc.publicnode.com https://arb1.arbitrum.io; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; object-src 'none'
+
+/executor-transport.js
+  Content-Security-Policy: default-src 'none'; connect-src https: http://127.0.0.1:* http://localhost:*; base-uri 'none'; frame-ancestors 'none'

@@ -1,6 +1,11 @@
 import { maxGasPriceWei as chainGasCap, isV3Candidate, isEurcV3 } from '@stapleport/collect-kit';
-import { decodeFunctionResult, encodeFunctionData, formatUnits, zeroAddress } from 'viem';
+import { decodeFunctionResult, encodeFunctionData, formatUnits, zeroAddress, toHex, http } from 'viem';
 import registry from '../registry.json' with { type: 'json' };
+import { quoteCompensation } from './lib/compensation.js';
+import { quoteStandard } from './lib/standard.js';
+import { prepareMerchantFees } from './portable/worker-kit/merchant-fees.js';
+import { dispatchLimits, scheduledGroups } from './limits.js';
+import { sweepPolicy } from './policy.js';
 import { rpc, fmtNative } from './lib/rpc.js';
 import { callView, encodeCollectLean, LEAN_SELECTOR, checkLeanImplementation } from './lib/tx.js';
 import {
@@ -84,7 +89,105 @@ export function groupKey(g) {
   return `${g.chainId}:${g.hub}:${g.treasury}:${g.token}`;
 }
 
-export async function preflightLeanGroup(env, cfg, chain, wallet, group, decimals) {
+export async function preflightGroup(env, cfg, chain, wallet, group, decimals, options = {}) {
+  const limits = dispatchLimits(env, group.chainId);
+  if (!limits) return { ok: false, status: 'invalid_limits', reason: '归集预算配置无效' };
+  let rpcCall;
+  if (env.dispatch) {
+    const batch = http(chain.rpcUrl, {
+      batch: { batchSize: 10, wait: 0 }, timeout: 4000, retryCount: 0, fetchOptions: { redirect: 'manual' },
+    })({});
+    rpcCall = (method, params) => batch.request({ method, params });
+  }
+  const quote = await quoteGroup(env, cfg, chain, wallet, group, decimals, { ...options, rpcCall });
+  if (!quote.ok || (!env.dispatch && env.MAX_FEE_WEI == null)) return quote;
+  try {
+    const budget = await prepareMerchantFees({
+      rpc: rpcCall ?? ((method, params) => rpc(chain.rpcUrl, method, params)),
+      meter: quote.gasAdvance ? { measuredGas: quote.measuredGas, estimatedGas: quote.estimatedGas } : undefined,
+      chainId: Number(group.chainId), from: wallet.address, to: chain.imputations, data: quote.data,
+      maxGasPriceWei: chainGasCap(env, group.chainId), maxFeeWei: limits.maxFeeWei,
+    });
+    const gas = BigInt(budget.gas);
+    const cost = BigInt(budget.feeWei);
+    if (gas > 6000000n || quote.gasPrice !== BigInt(budget.gasPriceWei) ||
+        (quote.gasAdvance > 0n && quote.gas !== gas)) {
+      return { ok: false, status: 'quote_unstable', reason: '网络费发生变化，请重新预览' };
+    }
+    const funds = BigInt(await rpc(chain.rpcUrl, 'eth_getBalance', [wallet.address, 'pending']));
+    if (!gasReserveOk(funds, cost, cfg.gasReserveX)) {
+      return { ok: false, status: 'gas_reserve', reason: '执行器需预留足够的原生币' };
+    }
+    if (isNative(group.token) && quote.net * 10n < cost * BigInt(cfg.bufferX10)) {
+      return { ok: false, status: 'unprofitable', reason: '预计入库不足以覆盖网络费用预算' };
+    }
+    return { ...quote, budget, gas, cost, extraWei: BigInt(budget.extraWei), limits };
+  } catch (err) {
+    const status = /^[a-z_]{2,48}$/.test(err?.code) ? err.code : 'rpc_failed';
+    return { ok: false, status, reason: '签名前费用复查未通过 (' + status + ')' };
+  }
+}
+
+async function quoteGroup(env, cfg, chain, wallet, group, decimals, options) {
+  const policy = sweepPolicy(env, group.chainId);
+  if (!policy.ok) return { ...policy, reason: '归集入口、补给策略或补给上限配置无效' };
+  if (policy.mode === 'lean' && policy.gasMode === 'manual') {
+    const result = await preflightLeanGroup(env, cfg, chain, wallet, group, decimals, options);
+    if (!result.ok) return result;
+    return { ...result, ...policy, fee: 0n, gasAdvance: 0n, deadline: 0n, minOut: 0n,
+      net: group.total, minPayout: group.total, maxTokenIn: 0n };
+  }
+  const { rpcUrl, imputations } = chain;
+  const rawPrice = await rpc(rpcUrl, 'eth_gasPrice', []);
+  if (!/^0x[0-9a-f]+$/i.test(rawPrice) || (BigInt(rawPrice) === 0n && ![78753, 78756].includes(Number(group.chainId)))) {
+    return { ok: false, status: 'invalid_gas', reason: '无法确认 Gas 单价' };
+  }
+  const gasPrice = effectiveGasPrice(rawPrice);
+  if (gasPrice > chainGasCap(env, group.chainId)) {
+    return { ok: false, status: 'gas_price_cap', reason: 'Gas 单价超出配置上限' };
+  }
+  const args = { ...group, rpcUrl, hub: imputations, account: wallet.address, gasPrice };
+  let quote;
+  try {
+    if (policy.mode === 'normal') {
+      const standard = await quoteStandard(args);
+      quote = { ...standard, gasAdvance: 0n, deadline: 0n, minOut: 0n, maxTokenIn: 0n, minPayout: standard.net };
+    } else {
+      const auth = await callView(rpcUrl, imputations, 'treasury_settings', [group.treasury]);
+      const actor = wallet.address.toLowerCase();
+      if (![zeroAddress, actor].includes(auth.collect_auth?.toLowerCase()) && actor !== group.treasury.toLowerCase()) {
+        return { ok: false, status: 'auth_denied', reason: '执行地址没有归集权限' };
+      }
+      const logic = await checkLeanImplementation(rpcUrl, imputations);
+      if (!logic || logic.toLowerCase() === zeroAddress) {
+        return { ok: false, status: 'implementation_unverified', reason: '未核实精简归集入口' };
+      }
+      const auto = await quoteCompensation({ ...args, ...policy, rpcCall: options.rpcCall, deadline: options.deadline });
+      quote = { ...auto, logic, fee: group.total - auto.quotedPayout, net: auto.quotedPayout };
+      if (quote.gasAdvance <= 0n || quote.gasAdvance > policy.maxAdvanceWei ||
+        quote.fee <= 0n || quote.fee * 10000n > group.total * BigInt(policy.maxShareBps) ||
+        quote.net <= 0n || quote.minPayout <= 0n || quote.net < quote.minPayout) {
+        return { ok: false, status: 'advance_cap', reason: '补给超出配置限制' };
+      }
+    }
+  } catch (err) {
+    const status = /^[a-z_]{2,48}$/.test(err?.code) ? err.code : 'rpc_failed';
+    return { ok: false, status, reason: '归集预检未通过 (' + status + ')' };
+  }
+  const { gas, net } = quote;
+  if (gas < 21000n || gas > 6000000n) return { ok: false, status: 'invalid_gas', reason: 'Gas 超出允许范围' };
+  const cost = gas * gasPrice;
+  if (isNative(group.token) && !profitCheckNet({ netNative: net, gasUnits: gas, gasPriceWei: gasPrice, bufferX10: cfg.bufferX10 }).ok) {
+    return { ok: false, status: 'unprofitable', reason: '预计入库不足以覆盖网络费用预算' };
+  }
+  const funds = BigInt(await rpc(rpcUrl, 'eth_getBalance', [wallet.address, 'pending']));
+  if (!gasReserveOk(funds, cost, cfg.gasReserveX)) {
+    return { ok: false, status: 'gas_reserve', reason: '执行器需要预留足够的原生币发起归集' };
+  }
+  return { ...policy, ...quote, ok: true, gasPrice, cost, decimals, summary: formatUnits(group.total, decimals) };
+}
+
+export async function preflightLeanGroup(env, cfg, chain, wallet, group, decimals, options = {}) {
   const { rpcUrl, imputations } = chain;
   const chainIdHex = await rpc(rpcUrl, 'eth_chainId', []);
   if (!/^0x[0-9a-f]+$/i.test(chainIdHex) || Number(chainIdHex) !== Number(group.chainId)) {
@@ -121,7 +224,14 @@ export async function preflightLeanGroup(env, cfg, chain, wallet, group, decimal
       reason: `estimateGas 失败且 eth_call 模拟 revert（${pre.simulate?.error?.message ?? pre.estimateError?.message ?? '无数据'}）；检查授权、路由与余额，禁止回退收费接口`,
     };
   }
-  const gas = pre.gas;
+  const gas = (pre.gas * 12n + 9n) / 10n;
+  if (gas < 21000n || gas > 6000000n) return { ok: false, status: 'invalid_gas', reason: 'Gas 超出允许范围' };
+  if (options.interactive) {
+    const result = await rpc(rpcUrl, 'eth_call', [{
+      from: wallet.address, to: imputations, data, gasPrice: toHex(gasPrice), gas: toHex(gas), value: '0x0',
+    }, 'latest']);
+    if (result !== '0x') return { ok: false, status: 'simulate_revert', reason: '模拟结果异常' };
+  }
   const cost = gas * gasPrice;
   if (isNative(group.token)) {
     const profit = profitCheckNet({ netNative: group.total, gasUnits: gas, gasPriceWei: gasPrice, bufferX10: cfg.bufferX10 });
@@ -141,17 +251,22 @@ export async function preflightLeanGroup(env, cfg, chain, wallet, group, decimal
       reason: `热钱包余额 ${fmtNative(walletBal)} 不足（需 gas≈${fmtNative(cost)} × ${cfg.gasReserveX} 倍预留），请充值`,
     };
   }
-  return { ok: true, data, gas, gasPrice, cost, pre, decimals, summary: formatUnits(group.total, decimals) };
+  return { ok: true, data, gas, gasPrice, cost, pre, logic, decimals, summary: formatUnits(group.total, decimals) };
 }
 
 export async function sweepGroup(env, cfg, wallet, group, decimals) {
-  const { rpcUrl, imputations } = resolveChain(cfg, group.chainId);
-  const preflight = await preflightLeanGroup(env, cfg, { rpcUrl, imputations }, wallet, group, decimals);
+  const chain = resolveChain(cfg, group.chainId);
+  const preflight = await preflightGroup(env, cfg, chain, wallet, group, decimals);
   if (!preflight.ok) return { status: preflight.status, reason: preflight.reason, group, sent: [] };
-  const { data, gas, gasPrice, cost, summary } = preflight;
+  return broadcastGroup(env, cfg, wallet, group, preflight);
+}
+
+export async function broadcastGroup(env, cfg, wallet, group, preflight, expectedNonce) {
+  const { rpcUrl, imputations } = resolveChain(cfg, group.chainId);
+  const { data, gas, gasPrice, cost, summary, gasAdvance, mode, gasMode } = preflight;
   if (cfg.dryRun !== false || String(env.DRY_RUN) !== 'false') {
-    console.log(`[selfsweep][dry-run] chain=${group.chainId} 将归集 ${summary} token=${group.token} paths=${group.paths.length}，gas≈${gas} 成本≈${fmtNative(cost)}，垫付=0 —— 未签名未广播`);
-    return { status: 'dry_run', group, sent: [], gas, cost };
+    console.log(`[selfsweep][dry-run] chain=${group.chainId} 将归集 ${summary} token=${group.token} paths=${group.paths.length}，gas≈${gas} 成本≈${fmtNative(cost)}，归集=${mode} 补给=${gasAdvance} wei，未签名未广播`);
+    return { status: 'dry_run', group, sent: [], gas, cost, gasAdvance, net: preflight.net };
   }
   if (typeof wallet.signTransaction !== 'function') {
     return { status: 'signer_missing', reason: '真实归集需要执行钱包签名', group, sent: [] };
@@ -162,13 +277,32 @@ export async function sweepGroup(env, cfg, wallet, group, decimals) {
   ]);
   const pendingNonce = BigInt(pendingHex);
   const latestNonce = BigInt(latestHex);
-  if (pendingNonce !== latestNonce) {
+  if (pendingNonce !== latestNonce || pendingNonce > BigInt(Number.MAX_SAFE_INTEGER) || (expectedNonce != null && pendingNonce !== expectedNonce)) {
     return {
       status: 'nonce_mismatch',
       reason: `nonce 不一致（pending=${pendingNonce} latest=${latestNonce}）——存在未决交易，本轮不抢发`,
       group,
       sent: [],
     };
+  }
+  if (env.dispatch) {
+    const { budget, limits, validUntil } = preflight;
+    if (!budget || !limits || BigInt(budget.nonce) !== pendingNonce) return { status: 'nonce_mismatch', sent: [] };
+    const result = await env.dispatch.submit({
+      sent: {
+        chainId: Number(group.chainId), treasury: group.treasury, tokens: [group.token], paths: group.paths,
+        totalByToken: { [group.token]: String(group.total) }, hub: imputations, mode, gasMode, account: wallet.address,
+        data, gasAdvance, gasCostNative: cost, nonce: pendingNonce,
+      },
+      sign: async () => {
+        const transaction = await budget.recheck();
+        if (validUntil != null && validUntil <= Math.floor(Date.now() / 1000)) throw Error('preview_expired');
+        return wallet.signTransaction(transaction);
+      },
+      broadcast: raw => rpc(rpcUrl, 'eth_sendRawTransaction', [raw]),
+      dailyLimit: limits.dailyLimit, minIntervalMs: limits.minIntervalMs,
+    });
+    return { ...result, group };
   }
   const rawTx = await wallet.signTransaction({
     type: 'legacy',
@@ -193,7 +327,8 @@ export async function sweepGroup(env, cfg, wallet, group, decimals) {
         paths: group.paths,
         totalByToken: { [group.token]: group.total.toString() },
         hub: imputations,
-        gasAdvance: '0',
+        mode, gasMode, account: wallet.address, data,
+        gasAdvance: gasAdvance.toString(),
         tx: txHash,
         gasCostNative: cost.toString(),
         at: Date.now(),
@@ -237,7 +372,18 @@ export async function sweepChain(env, cfg, wallet, chainId, options = {}) {
       console.log(`[selfsweep] MIN_SWEEP[${token}] 阈值非法（${e.message}），跳过该币`);
     }
   }
-  const qualifying = qualifyPaths({ paths, balances, thresholds });
+  let qualifying = qualifyPaths({ paths, balances, thresholds });
+  if (env.dispatch) {
+    const limits = dispatchLimits(env, chainId);
+    const empty = status => ({ status, qualifying: [], sent: [], groups: [], errors: [] });
+    if (!limits) return empty('invalid_limits');
+    const { ready, waiting } = await scheduledGroups({
+      storage: env.scheduleStorage, chainId, qualifying, balances, thresholds, delayMs: limits.delayMs,
+      scope: [chain.imputations, cfg.treasury, wallet.address, cfg.dryRun],
+    });
+    if (!ready.size && waiting) return empty('delayed');
+    qualifying = ready;
+  }
   const qualifyingSummary = [...qualifying.entries()].map(([token, q]) => ({
     token,
     channels: q.paths.length,
@@ -258,10 +404,12 @@ export async function sweepChain(env, cfg, wallet, chainId, options = {}) {
   let status = 'no_group';
   for (const group of batch) {
     const outcome = await sweepGroup(env, cfg, wallet, group, precisions.get(group.token));
-    attempted.push({ token: group.token, status: outcome.status, reason: outcome.reason });
+    attempted.push({ token: group.token, status: outcome.status, reason: outcome.reason,
+      ...(outcome.status === 'dry_run' && { gasAdvance: String(outcome.gasAdvance), net: String(outcome.net) }) });
     status = outcome.status;
     if (outcome.sent.length) sent.push(...outcome.sent);
     else if (outcome.reason) errors.push({ token: group.token, status: outcome.status, reason: outcome.reason });
+    if (env.dispatch && (outcome.sent.length || ['submission_unknown', 'pending_tx', 'busy'].includes(outcome.status))) break;
   }
   if (sent.length && errors.length) status = 'partial_sent';
   return {

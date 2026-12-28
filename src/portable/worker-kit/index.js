@@ -152,3 +152,6 @@ export function receiptStatus(receipt) {
     default: return 'pending';
   }
 }
+
+export { prepareMerchantFees } from './merchant-fees.js';
+export { createMerchantDispatch } from './merchant-dispatch.js';

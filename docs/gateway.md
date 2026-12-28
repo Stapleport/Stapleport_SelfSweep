@@ -1,10 +1,10 @@
 # 同域只读网关 · Read-only gateway
 
-[SelfSweep](../README.md) · [直连 RPC](./rpc.md) · [私有执行器](./executor.md) · [网关源码](../site/gateway.js)
+[SelfSweep](../README.md) · [直连 RPC](./rpc.md) · [私有执行器](./executor.md) · [连接执行器](./control.md) · [网关源码](../site/gateway.js)
 
 网页优先直连所选网络的 RPC。需要在同一域名下统一查询时，可用这个网关。商户后端也可直接调用。网关只读公开数据，支持归集模拟，无需 API Key、钱包连接或签名。它不保存订单、不定时扫描、不代付 Gas，也不广播交易。
 
-**以下示例均为只读查询。请勿向演示地址转账。** 原始订单名或用户编号留在客户端。接入方负责保存通道映射、历史快照和入账进度。
+**以下示例均为只读查询。请勿向演示地址转账。** 本文接口只用客户端计算的通道路径，接入方负责保存原始编号、通道映射、历史快照和入账进度。另选 SP 代归集并确认登记时会发送原始通道编号，详见[登记范围](./control.md#managed)。
 
 | 调用路径 / Endpoint | 用途 / Purpose |
 | --- | --- |
@@ -28,21 +28,22 @@ pnpm run dev
 set -o pipefail
 BASE='http://127.0.0.1:8787'
 curl -q -fsS --max-time 30 "$BASE/api/v1/network" |
-  jq '{ok,chainId,channel,logs,networks:[.networks[]|{chainId,asset,decimals,gas,readRpc}]}'
+  jq '{ok,chainId,channel,logs,assets:[.assets[]|{chainId,asset,decimals,gas,readRpc}]}'
 ```
 
-成功时 `ok` 为 `true`，顶层网络字段描述默认测试链 `78756`。`channel` 和 `logs` 给出两条业务接口路径。`networks[]` 每项含 `chainId`、`name`、`testnet`、`asset`、`decimals`、`gas`、`token`、`hub`、`logAddress`、`rpc`、`readRpc`。其中 `rpc` 是公开的浏览器直连地址，`readRpc` 是同域路径。该接口返回[配置](../site/networks.js)，上游能否读取需通过实际查询确认。
+成功时 `ok` 为 `true`，顶层网络字段描述默认测试链 `78756`。`channel` 和 `logs` 给出两条业务接口路径。`networks[]` 保留六条链的默认资产，`assets[]` 列出所有可选组合。每项含 `chainId`、`name`、`testnet`、`asset`、`decimals`、`gas`、`token`、`hub`、`logAddress`、`rpc`、`readRpc`。其中 `rpc` 是公开的浏览器直连地址，`readRpc` 是同域路径。该接口返回[配置](../site/networks.js)，上游能否读取需通过实际查询确认。
 
 | 链号 / Chain ID | 网络 | 查询资产 | 精度 | Gas 币种 | 同域 RPC |
 | ---: | --- | --- | ---: | --- | --- |
 | 78756 | Stapleport Testnet | USDSP | 18 | USDSP | `/rpc` |
+| 78756 | Stapleport Testnet | TUSDT | 18 | USDSP | `/rpc/78756/tusdt` |
 | 78753 | Stapleport | USDSP | 18 | USDSP | `/rpc/78753` |
 | 56 | BNB Smart Chain | USDT | 18 | BNB | `/rpc/56` |
 | 1 | Ethereum | USDT | 6 | ETH | `/rpc/1` |
 | 8453 | Base | USDC | 6 | ETH | `/rpc/8453` |
 | 42161 | Arbitrum One | USDC | 6 | ETH | `/rpc/42161` |
 
-每条链只读取表中指定的资产，原生币的 `token` 为零地址。以部署返回的 `networks[]` 为准。切换网络时一并核对 `hub`、`token` 和 `decimals`。例如同为 USDT，链 56 和链 1 的最小单位不同。
+按链号和资产共同选择 `assets[]` 中的条目。原生币的 `token` 为零地址。SP 测试链 TUSDT 的合约是 `0x7B14492FBb6Aa8ADE9BDFf6fdFe8BeF5a4a1291d`。切换网络时一并核对 `hub`、`token` 和 `decimals`。例如同为 USDT，链 56 和链 1 的最小单位不同。
 
 ## 2. 通道快照 · POST /api/v1/channel
 
@@ -53,6 +54,7 @@ curl -q -fsS --max-time 30 "$BASE/api/v1/network" |
 | `treasury` | 必填，非零 EVM 国库地址。填写通道所属国库的公开地址。 |
 | `path` | 仅通道接口必填，`0x` 加 64 位十六进制数。完整编号在客户端转为 32 字节哈希。 |
 | `chainId` | 两个接口均可省略，默认 78756。指定时用上表中的 JSON 整数，如 `56`。字符串 `"56"` 无效。 |
+| `asset` | 两个接口均可选。省略时用该链的默认资产。测试代币传 `"chainId":78756,"asset":"TUSDT"`。资产代码区分大小写，未开放的组合返回 `400 unsupported-asset`。 |
 | `offset` | 仅流水接口可选，默认 0。使用非负的 JavaScript 安全整数。 |
 
 下面用 `demo-000001` 对应的路径读取测试链。示例请求省略 `chainId`，响应只选取核对所需字段。
@@ -140,7 +142,7 @@ jq -nc --arg treasury "$TREASURY" '{treasury:$treasury,chainId:78756,offset:0}' 
 
 ## 4. 限定的 JSON-RPC · POST /rpc 或 POST /rpc/<chainId>
 
-默认 `/rpc` 和 `/rpc/78756` 均指向测试链。其他网络按 `readRpc` 选择路径。常规应用优先用上面的两个业务接口，无需自行拼接 ABI 数据。
+默认 `/rpc` 和 `/rpc/78756` 查询测试链原生币。TUSDT 使用 `/rpc/78756/tusdt`。按 `assets[].readRpc` 选择对应路径。常规应用优先用上面的两个业务接口，无需自行拼接 ABI 数据。
 
 ```bash
 curl -q -fsS --max-time 15 -H 'Content-Type: application/json' \
@@ -161,7 +163,7 @@ curl -q -fsS --max-time 15 -H 'Content-Type: application/json' \
 | `eth_getBalance` | 非零地址及 `pending` |
 | `eth_call`、`eth_estimateGas` | 只允许预设 Hub 或日志合约的限定调用。`eth_estimateGas` 仅用于指定资产的单通道归集模拟。 |
 
-[调用限制](../site/read-rpc.js)还检查合约、函数、资产和参数，不能自选上游地址。请求不会触发签名或交易广播。JSON-RPC 调用即使返回 HTTP 200，也要逐项检查 `error`，按 `id` 对应结果。
+[调用限制](../site/read-rpc.js)还检查合约、函数、资产和参数，不能自选上游地址。模拟仅支持普通归集和零补偿精简归集。带补偿的报价和模拟由[私有执行器预览](./control.md)提供。只读路由不会触发签名或交易广播。JSON-RPC 调用即使返回 HTTP 200，也要逐项检查 `error`，按 `id` 对应结果。
 
 ## 5. 失败处理 · Errors
 
@@ -181,9 +183,9 @@ curl -q -fsS --max-time 15 -H 'Content-Type: application/json' \
 
 ## 6. 部署边界 · Deployment
 
-- **公开站与同域网关**使用根目录 [`wrangler.jsonc`](../wrangler.jsonc)。`pnpm run dev` 本地运行，`pnpm run deploy` 发布网页和网关。仅托管 `pnpm run build` 生成的 `dist/` 时，网页可直连 RPC，静态文件本身不提供上述接口。
-- **手动归集**由浏览器钱包签名。签名账号须持有目标链的 Gas 币，例如链 56 收取 USDT 时，执行账号仍需 BNB。
-- **定时归集**使用[独立私有执行器](./executor.md)和 [`wrangler.sweep.jsonc`](../wrangler.sweep.jsonc)。它有自己的调度和执行钱包，仅走零垫付 `collectLean`。执行账号自付网络费。请勿把执行私钥配置到公开站或网关。
+- **公开站与同域只读网关**使用根目录 [`wrangler.jsonc`](../wrangler.jsonc)。`pnpm run dev` 本地运行，`pnpm run deploy` 发布网页和只读接口。默认没有执行器绑定。仅托管 `pnpm run build` 生成的 `dist/` 时，网页可直连 RPC，静态文件本身不提供这些接口。
+- **浏览器钱包归集**由钱包签名并支付网络费。例如在链 56 收取 USDT，签名账号仍需持有 BNB。
+- **自托管归集**由[私有执行器](./executor.md)用独立的 Gas 钱包签名，支持普通归集、精简归集和显式限额的精简补偿。定时任务可独立运行。需要网页触发时，另部署 [`wrangler.connected.jsonc`](../wrangler.connected.jsonc)，通过 Service Binding 接入[三个受令牌保护的操作](./control.md)。这些操作有独立的来源限制和授权，原有只读路由保持不变。请勿把执行私钥放到网页或网关。
 
 ## 7. 自有节点与限流 · Bring your own RPC
 

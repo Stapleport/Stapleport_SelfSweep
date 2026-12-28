@@ -86,6 +86,7 @@ function makeRpc(options = {}) {
   const rpcCall = async (method, params = []) => {
     state.calls.push({ method, params });
     switch (method) {
+      case 'eth_getBlockByNumber': return { number: '0x10', hash: '0x' + '21'.repeat(32), timestamp: '0x1' };
       case 'eth_chainId': return state.chainId;
       case 'eth_gasPrice': return '0x' + state.gasPrice.toString(16);
       case 'eth_getBalance': return '0x' + state.walletBalance.toString(16);
@@ -444,7 +445,7 @@ test('worker: only a matching zero-advance LeanCollect receipt sends confirmatio
       const tick1 = await executeTick(env, { waitUntil });
       assert.equal(tick1.sweeps.length, 1);
       const tx = tick1.sweeps[0].tx;
-      state.receipts.set(tx, invalid);
+      state.receipts.set(tx, { ...invalid, transactionHash: tx, from: WALLET.address, blockHash: '0x' + '21'.repeat(32), blockNumber: '0x10' });
       state.balances = new Map();
       now += 1100;
       const tick2 = await executeTick(env, { waitUntil });
@@ -459,7 +460,7 @@ test('worker: only a matching zero-advance LeanCollect receipt sends confirmatio
     const env = baseEnv({ WEBHOOK_URL: 'https://hook.invalid/notify', TICK_LOCK_SECONDS: '1' });
     const tick1 = await executeTick(env, { waitUntil });
     const tx = tick1.sweeps[0].tx;
-    state.receipts.set(tx, leanReceipt({ token: NATIVE, swept: 2n * UNIT, paidOut: 2n * UNIT, paths: [PATHS[0]] }));
+    state.receipts.set(tx, { ...leanReceipt({ token: NATIVE, swept: 2n * UNIT, paidOut: 2n * UNIT, paths: [PATHS[0]] }), transactionHash: tx, from: WALLET.address, blockHash: '0x' + '21'.repeat(32), blockNumber: '0x10' });
     state.balances = new Map();
     now += 1100;
     await executeTick(env, { waitUntil });

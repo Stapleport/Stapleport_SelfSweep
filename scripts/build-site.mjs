@@ -2,17 +2,18 @@ import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { readFile, writeFile, copyFile, mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { markets } from '../site/networks.js'
+import { markets, testToken } from '../site/networks.js'
 import registry from '../registry.json' with { type: 'json' }
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dir = join(root, 'dist')
-const staticFiles = ['index.html', 'style.css', 'mark.svg', '_headers']
+const staticFiles = ['index.html', 'style.css', 'mark.svg', 'executor-transport.js', '_headers']
 const assets = new Set([...staticFiles, 'app.js'])
-const names = new Set(['gettokensreceiveds', 'long_system_log', 'treasuryView', 'systeminfo', 'logicOf', 'LeanCollect', 'CollectEventMode'])
+const names = new Set(['gettokensreceiveds', 'long_system_log', 'treasuryView', 'systeminfo', 'logicOf', 'collectLean', 'imputationall', 'LeanCollect', 'CollectEventMode'])
 const chains = Object.fromEntries(markets.map(m => [m.chainId, {
   meta: { rpc: m.rpc }, Imputations: m.hub, LongSystemLog: m.logAddress, [m.asset]: m.token,
 }]))
+chains[testToken.chainId].Test_usdt = testToken.token
 const abi = registry.contracts.Imputations.abi.filter(x => names.has(x.name))
 const compact = { chains, contracts: { Imputations: { abi } } }
 await mkdir(dir, { recursive: true })
@@ -22,7 +23,7 @@ for (const file of await readdir(dir)) {
 const { outputFiles, metafile } = await build({
   absWorkingDir: root, entryPoints: ['site/app.js'], bundle: true, format: 'esm',
   target: 'es2022', platform: 'browser', minify: true, legalComments: 'none',
-  write: false, metafile: true,
+  write: false, metafile: true, loader: { '.jsonc': 'json' },
   plugins: [{
     name: 'public-markets',
     setup(builder) {
@@ -36,7 +37,7 @@ for (const [path, item] of Object.entries(Object.values(metafile.outputs)[0].inp
   }
 }
 const js = outputFiles[0].text
-if (/SWEEP_PRIVATE_KEY|INTERNAL_TICK_TOKEN|127\.0\.0\.1|eth_sendRawTransaction/i.test(js)) {
+if (/SWEEP_PRIVATE_KEY|INTERNAL_TICK_TOKEN|https?:\/\/127\.0\.0\.1|eth_sendRawTransaction/i.test(js)) {
   throw new Error('Unexpected server, signer or RPC in the static app')
 }
 await writeFile(join(dir, 'app.js'), js)

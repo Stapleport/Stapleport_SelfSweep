@@ -1,4 +1,4 @@
-import { decodeEventLog, isAddressEqual } from 'viem'
+import { decodeEventLog, isAddressEqual, zeroAddress } from 'viem'
 import { fail, hubAbi, protocolFee, quantity } from './chain-read.js'
 
 export function createConfirmation(reader) {
@@ -27,7 +27,7 @@ export function createConfirmation(reader) {
     fail('receipt-pending', 'Final confirmation is pending. Check this hash again without signing a second transaction.')
   }
 
-  function verifyTransaction({ account, data }, hash, receipt, block) {
+  function verifyTransaction({ account, data, remote, gas, gasPrice, nonce }, hash, receipt, block) {
     const index = quantity(receipt.transactionIndex)
     const tx = block.transactions?.[index]
     if (!tx || tx.hash !== hash || receipt.transactionHash !== hash || tx.blockHash !== block.blockHash
@@ -35,6 +35,7 @@ export function createConfirmation(reader) {
       || !tx.to || !receipt.to || !isAddressEqual(tx.to, HUB) || !isAddressEqual(receipt.to, HUB)
       || !isAddressEqual(tx.from, account) || !isAddressEqual(receipt.from, account)
       || tx.input !== data) unverified()
+    if (remote && (quantity(tx.nonce) !== nonce || quantity(tx.gas) !== gas || quantity(tx.gasPrice) !== gasPrice)) unverified()
     if (receipt.status === '0x0') fail('reverted', 'The collection transaction reverted.')
     if (receipt.status !== '0x1' || !Array.isArray(receipt.logs)) unverified()
     return quantity(receipt.gasUsed) * quantity(receipt.effectiveGasPrice ?? tx.gasPrice)
@@ -48,8 +49,15 @@ export function createConfirmation(reader) {
     if (lean.length !== 1) unverified()
     const { treasury, token, paths, swept, paidOut, helperEth } = lean[0].args
     if (!isAddressEqual(treasury, plan.treasury) || token !== TOKEN
-      || paths.length !== 1 || paths[0] !== plan.path
-      || paidOut !== swept || helperEth !== 0n) unverified()
+      || paths.length !== 1 || paths[0] !== plan.path) unverified()
+    if (plan.gasAdvance > 0n) {
+      const sold = swept - paidOut
+      if (!plan.remote || plan.gasMode !== 'auto' || swept !== plan.balance || paidOut <= 0n ||
+        paidOut < plan.minPayout || sold <= 0n || sold > plan.maxTokenIn || sold * 10000n > swept * 150n ||
+        (TOKEN === zeroAddress ? helperEth !== plan.gasAdvance || sold !== helperEth : helperEth < plan.gasAdvance)) unverified()
+      return { empty: false, swept, paidOut, helperEth }
+    }
+    if (paidOut !== swept || helperEth !== 0n) unverified()
     return swept ? { empty: false, swept, paidOut } : empty
   }
 
@@ -81,6 +89,7 @@ export function createConfirmation(reader) {
   function receiptEvents(receipt) {
     const events = []
     for (const log of receipt.logs) {
+      if (log.removed) unverified()
       if (!isAddressEqual(log.address, HUB)) continue
       try {
         events.push(decodeEventLog({ abi: hubAbi, data: log.data, topics: log.topics, strict: true }))

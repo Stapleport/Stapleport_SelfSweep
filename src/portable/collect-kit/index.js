@@ -145,3 +145,6 @@ export async function callView(url, to, abi, functionName, args, options) {
   const result = await readContract(url, { to, data }, options);
   return decodeFunctionResult({ abi, functionName, data: result });
 }
+
+export { compensationLimits, isCompensationGas, quoteCompensation } from './merchant-compensation.js';
+export { calldataGas, leanQuote, isLeanCalldataCycle } from './lean-meter.js';

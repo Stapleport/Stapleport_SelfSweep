@@ -3,7 +3,7 @@ import test from 'node:test'
 import { decodeFunctionData, encodeFunctionResult, getAddress, toHex, zeroAddress } from 'viem'
 import gateway from '../site/gateway.js'
 import { createReader, hubAbi, logAbi } from '../site/chain-read.js'
-import { markets, testnet } from '../site/networks.js'
+import { markets, testnet, availableAssets } from '../site/networks.js'
 
 const origin = 'https://lab.invalid'
 const networkPath = '/api/v1/network'
@@ -105,7 +105,7 @@ function offline(t, state = {}) {
 test('network discovery exposes the testnet default and only configured markets, without any upstream reads', async t => {
   const { fetch } = offline(t)
   const data = await read(new Request(origin + networkPath))
-  assert.deepEqual(data, { ok: true, ...testnet, networks: markets, channel, logs })
+  assert.deepEqual(data, { ok: true, ...testnet, networks: markets, assets: availableAssets, channel, logs })
   assert.equal(data.chainId, 78756)
   assert.equal(data.readRpc, '/rpc')
   assert.deepEqual(data.networks.map(m => m.chainId).sort((a, b) => a - b), [1, 56, 8453, 42161, 78753, 78756])
