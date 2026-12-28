@@ -23,7 +23,9 @@ export default {
     if (pathname === '/' && request.method === 'GET') {
       return new Response('Stapleport Collect (' + role + ')\nhttps://collect.stapleport.com/#/selfhosted/console');
     }
-    if (pathname === '/api/v1/sweep-admin') return admin(request, signer(env));
+    if (pathname === '/api/v2/sweep-admin' || pathname === '/api/v2/sweep-channel') {
+      return admin(request, signer(env), pathname === '/api/v2/sweep-channel');
+    }
     if (pathname !== '/api/health' && !reads.has(pathname)) return missing();
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (reads.has(pathname)) {

@@ -6,9 +6,9 @@
 
 [部署说明 · Setup](combined/README.md)
 
-部署一个 Worker，回填一个 HTTPS 地址。查询和执行共用部署权限。新实例默认暂停，配置后需签名演练和启用。
+部署一个 Worker，回填一个 HTTPS 地址。查询和执行共用部署权限。新实例默认暂停。签名确认国库、链和币种即可提前开启，演练可选。
 
-Deploy one Worker and use its HTTPS URL for both services. Reads and execution share deployment permissions. Each new instance starts paused and requires a signed dry run and a separate activation.
+Deploy one Worker and use its HTTPS URL for both services. Reads and execution share deployment permissions. New instances start paused. Confirm the treasury, networks and assets, then sign to enable sweeps before the first deposit. Dry runs are optional.
 
 ## 高级拆分版 · Advanced split deployment
 

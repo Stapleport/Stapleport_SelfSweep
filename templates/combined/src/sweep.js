@@ -9,7 +9,6 @@ import { sweepPolicy } from './policy.js';
 import { rpc, fmtNative } from './lib/rpc.js';
 import { callView, encodeCollectLean, LEAN_SELECTOR, checkLeanImplementation } from './lib/tx.js';
 import {
-  NATIVE,
   isNative,
   orderToPath,
   balancesByTokenPath,
@@ -338,7 +337,12 @@ export async function broadcastGroup(env, cfg, wallet, group, preflight, expecte
 }
 
 export async function sweepChain(env, cfg, wallet, chainId, options = {}) {
-  const secretErr = validateChannelSecret(env);
+  const registered = env.registeredPaths ?? [];
+  if (!Array.isArray(registered) || registered.length > 200 ||
+    registered.some(path => typeof path !== 'string' || !/^0x(?!0{64}$)[a-fA-F0-9]{64}$/.test(path))) {
+    throw Error('invalid_registration');
+  }
+  const secretErr = registered.length ? null : validateChannelSecret(env);
   if (secretErr) {
     console.log(`[selfsweep] 通道配置校验未过：${secretErr} —— 跳过归集`);
     return { status: 'no_channel_secret', qualifying: [], sent: [], groups: [], errors: [] };
@@ -349,26 +353,33 @@ export async function sweepChain(env, cfg, wallet, chainId, options = {}) {
     return { status: 'no_chain', qualifying: [], sent: [], groups: [], errors: [] };
   }
   const { rpcUrl, imputations } = chain;
-  if (!cfg.orders.length) return { status: 'no_orders', qualifying: [], sent: [], groups: [], errors: [] };
-
-  const paths = cfg.orders.map(orderToPath);
-  const tokensToQuery = [NATIVE, ...cfg.tokens];
-
-  const result = await callView(rpcUrl, imputations, 'gettokensreceiveds', [
-    cfg.treasury,
-    tokensToQuery.map((token) => ({ token, paths })),
-  ]);
+  const paths = [...new Set([...cfg.orders.map(orderToPath), ...registered.map(path => path.toLowerCase())])];
+  if (!paths.length) return { status: 'no_orders', qualifying: [], sent: [], groups: [], errors: [] };
+  const tokensToQuery = [...cfg.minSweep.keys()];
+  if (env.scheduleToken && (tokensToQuery.length !== 1 || tokensToQuery[0] !== env.scheduleToken)) {
+    throw Error('scope_mismatch');
+  }
+  const result = [];
+  for (let offset = 0; offset < paths.length; offset += 100) {
+    const batch = paths.slice(offset, offset + 100);
+    result.push(...await callView(rpcUrl, imputations, 'gettokensreceiveds', [
+      cfg.treasury, tokensToQuery.map(token => ({ token, paths: batch })),
+    ]));
+  }
   const balances = balancesByTokenPath(result);
 
   const thresholds = new Map();
   const precisions = new Map();
   for (const [token, thresholdHuman] of cfg.minSweep.entries()) {
+    if (env.scheduleToken && paths.some(path => !balances.get(token)?.has(path))) throw Error('incomplete_balance');
     if (!balances.get(token)?.size) continue;
     try {
       const decimals = isNative(token) ? 18 : await tokenDecimals(chainId, rpcUrl, token);
+      if (env.scheduleToken && /[1-9]/.test((thresholdHuman.split('.')[1] ?? '').slice(decimals))) throw Error('precision');
       precisions.set(token, decimals);
       thresholds.set(token, humanToRaw(thresholdHuman, decimals));
     } catch (e) {
+      if (env.scheduleToken) throw e;
       console.log(`[selfsweep] MIN_SWEEP[${token}] 阈值非法（${e.message}），跳过该币`);
     }
   }
@@ -378,7 +389,8 @@ export async function sweepChain(env, cfg, wallet, chainId, options = {}) {
     const empty = status => ({ status, qualifying: [], sent: [], groups: [], errors: [] });
     if (!limits) return empty('invalid_limits');
     const { ready, waiting } = await scheduledGroups({
-      storage: env.scheduleStorage, chainId, qualifying, balances, thresholds, delayMs: limits.delayMs,
+      storage: env.scheduleStorage, chainId, scheduleToken: env.scheduleToken,
+      qualifying, balances, thresholds, delayMs: limits.delayMs,
       scope: [chain.imputations, cfg.treasury, wallet.address, cfg.dryRun],
     });
     if (!ready.size && waiting) return empty('delayed');

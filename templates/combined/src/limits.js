@@ -18,7 +18,8 @@ export const FAIL_BACKOFF_TICKS = 6
 
 export function needsBackoff(status) {
   return !['swept', 'dry_run', 'below_threshold', 'pending_tx', 'busy', 'submission_unknown',
-    'interval', 'daily_limit', 'nonce_mismatch'].includes(status)
+    'interval', 'daily_limit', 'nonce_mismatch', 'gas_reserve', 'insufficient_gas', 'auth_denied',
+    'gas_price_cap', 'gas_price', 'fee_cap'].includes(status)
 }
 
 function updateSchedule(storage, chainId, change) {
@@ -34,7 +35,7 @@ function updateSchedule(storage, chainId, change) {
   return storage.transaction ? storage.transaction(update) : update(storage)
 }
 
-export async function scheduledGroups({ storage, chainId, qualifying, balances, thresholds, delayMs = 0, scope, now = Date.now() }) {
+export async function scheduledGroups({ storage, chainId, scheduleToken, qualifying, balances, thresholds, delayMs = 0, scope, now = Date.now() }) {
   const selected = new Map()
   for (const [token, group] of qualifying) {
     const amounts = balances.get(token)
@@ -54,7 +55,8 @@ export async function scheduledGroups({ storage, chainId, qualifying, balances, 
   }
   return updateSchedule(storage, chainId, schedule => {
     const ready = new Map()
-    const next = {}
+    const next = scheduleToken ? { ...schedule.tokens } : {}
+    if (scheduleToken) delete next[scheduleToken]
     const order = [...thresholds.keys()]
     const cursor = order.indexOf(schedule.after) + 1
     for (const token of [...order.slice(cursor), ...order.slice(0, cursor)]) {

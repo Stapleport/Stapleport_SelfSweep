@@ -2,13 +2,13 @@ import { verifyMessage, zeroAddress } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { DurableObject } from 'cloudflare:workers';
 import { createMerchantDispatch } from './portable/worker-kit/merchant-dispatch.js';
-import { maxGasPriceWei } from '@stapleport/collect-kit';
+import { runSchedule } from './scheduler.js';
 import { loadConfig, walletAddress } from './config.js';
-import worker, { executeTick } from './worker.js';
 import { resolveChain, tokenDecimals, isV3OnlyToken } from './sweep.js';
 import { rpc } from './lib/rpc.js';
 import { callView } from './lib/tx.js';
-import { command, consoleMessage, consoleNetworks } from './consoleProtocol.js';
+import { DEFAULTS, planCommand, planMessage, scopeKey } from './sweepProtocol.js';
+import { deviceKey, registered, register } from './registeredChannels.js';
 
 // Only these settings are forwarded to the scheduler. Policy fields come from signed commands.
 const defaults = {
@@ -34,49 +34,58 @@ function signer(env) {
   }
 }
 
-function settings(env, state) {
-  const p = state.policy;
-  const enabled = p && state.mode !== 'paused' && same(signer(env).executor, state.executor);
-  return {
-    ...env, SCHEDULED: enabled ? 'true' : 'false', DRY_RUN: enabled && state.mode === 'live' ? 'false' : 'true',
-    EXECUTOR_ADDRESS: state.executor ?? '', CHAIN_IDS: String(p?.chainId ?? 78756),
-    TREASURY: p?.treasury ?? '', CHANNEL_ORDERS: p?.orders ?? '', CHANNEL_SECRET: '',
-    MIN_SWEEP: p ? JSON.stringify({ [p.token]: p.threshold }) : '{}',
-  };
-}
-
-async function inspect(env, state, requestedChain) {
-  const { executor, keyState } = signer(env);
-  const { policy, version, last } = state;
-  const chainId = policy?.chainId ?? requestedChain;
+async function inspectNetwork(env, executor, treasury, chainId) {
   const chain = resolveChain(loadConfig(env), chainId);
-  const mode = same(executor, state.executor) ? state.mode : 'paused';
-  const info = { chainId, mode, version, policy, last, executor, keyState, gasWei: null, gasPriceWei: null, authorized: null, canEnable: false };
+  const info = { chainId, gasWei: null, gasPriceWei: null, authorized: null };
   if (!chain || !executor) return info;
   const read = async (method, args) => {
     try { return BigInt(await rpc(chain.rpcUrl, method, args)).toString(); } catch { return null; }
   };
   if (await read('eth_chainId', []) !== String(chainId)) return info;
-  const [balance, price, treasury] = await Promise.all([
+  const [balance, price, auth] = await Promise.all([
     read('eth_getBalance', [executor, 'pending']), read('eth_gasPrice', []),
-    policy ? callView(chain.rpcUrl, chain.imputations, 'treasury_settings', [policy.treasury]).catch(() => null) : null,
+    treasury ? callView(chain.rpcUrl, chain.imputations, 'treasury_settings', [treasury]).catch(() => null) : null,
   ]);
   info.gasWei = balance;
   info.gasPriceWei = price;
-  if (treasury?.collect_auth) info.authorized = treasury.collect_auth === zeroAddress || same(treasury.collect_auth, executor);
-  info.canEnable = mode === 'dry' && last?.status === 'dry_run' && Date.now() - last.at < 15 * 60_000 &&
-    info.authorized === true && BigInt(balance ?? 0) > 0n && price !== null && BigInt(price) <= maxGasPriceWei(env, chainId);
+  if (auth?.collect_auth) info.authorized = auth.collect_auth === zeroAddress || same(auth.collect_auth, executor);
   return info;
 }
 
-async function validateAsset(env, policy) {
-  const { chainId, token, threshold } = policy;
-  if (isV3OnlyToken(chainId, token)) return 'asset';
+async function inspect(env, state, requestedChain) {
+  const { executor, keyState } = signer(env);
+  const { policy, version, mode, last } = state;
+  const chains = new Set(policy ? policy.scopes.map(scope => scope.chainId) : [requestedChain]);
+  const [networks, entries] = await Promise.all([
+    Promise.all([...chains].map(id => inspectNetwork(env, executor, policy?.treasury, id))),
+    registered(env.scheduleStorage, policy),
+  ]);
+  const counts = Object.fromEntries(Object.entries(entries).map(([scope, paths]) => [scope, paths.length]));
+  return Response.json({ version, policy, mode, executor, keyState, networks, last, counts });
+}
+
+// Validate the assets at enrollment. Funds, permissions and transaction simulation
+// are checked at execution time so an empty receiving channel can be armed.
+async function validatePlan(env, policy) {
+  if (policy.device) {
+    try { await deviceKey(policy.device); } catch { return 'device'; }
+  } else if (policy.scopes.some(scope => !scope.orders)) {
+    const entries = await registered(env.scheduleStorage, policy);
+    if (policy.scopes.some(scope => !scope.orders && !entries[scopeKey(scope)].length)) return 'policy';
+  }
+  const cfg = loadConfig(env);
+  const chains = new Map();
   try {
-    const { rpcUrl } = resolveChain(loadConfig(env), chainId);
-    if (Number(await rpc(rpcUrl, 'eth_chainId', [])) !== chainId) return 'network';
-    const precision = token === zeroAddress ? 18 : await tokenDecimals(chainId, rpcUrl, token);
-    if (/[1-9]/.test((threshold.split('.')[1] ?? '').slice(precision))) return 'precision';
+    for (const { chainId, token, threshold } of policy.scopes) {
+      if (isV3OnlyToken(chainId, token)) return 'asset';
+      if (!chains.has(chainId)) {
+        const { rpcUrl } = resolveChain(cfg, chainId);
+        if (Number(await rpc(rpcUrl, 'eth_chainId', [])) !== chainId) return 'network';
+        chains.set(chainId, rpcUrl);
+      }
+      const precision = token === zeroAddress ? 18 : await tokenDecimals(chainId, chains.get(chainId), token);
+      if (/[1-9]/.test((threshold.split('.')[1] ?? '').slice(precision))) return 'precision';
+    }
   } catch {
     return 'network';
   }
@@ -97,11 +106,24 @@ export class MerchantSigner extends DurableObject {
     const manager = env.ADMIN_ADDRESS;
     return this.ctx.storage.transaction(async store => {
       const saved = await store.get(key);
-      const state = saved ?? { policy: null, executor: null, last: null, mode: 'paused' };
-      // A new installation has its own persistent version. Never unpin the treasury on rotation.
-      if (!saved || manager !== state.manager ||
-        (state.mode !== 'paused' && !same(signer(env).executor, state.executor))) {
-        Object.assign(state, { manager, mode: 'paused', version: crypto.randomUUID(), last: null });
+      const state = saved ?? { policy: null, executor: null, mode: 'paused' };
+      const upgrade = state.schema !== 2;
+      if (upgrade) {
+        // Preserve the v1 scope and mode. An upgrade never grants device access.
+        const old = state.policy;
+        const last = state.last;
+        Object.assign(state, { schema: 2, cursor: 0, nextAt: 0, last: {} });
+        if (old) {
+          const { treasury, ...scope } = old;
+          state.policy = { treasury, scopes: [scope], ...DEFAULTS, device: '' };
+          if (last) state.last[scopeKey(scope)] = last;
+        }
+      }
+      const rotated = manager !== state.manager ||
+        (state.mode !== 'paused' && !same(signer(env).executor, state.executor));
+      if (rotated) Object.assign(state, { manager, mode: 'paused' });
+      if (upgrade || rotated) {
+        state.version = crypto.randomUUID();
         await store.put(key, state);
       }
       return state;
@@ -110,20 +132,22 @@ export class MerchantSigner extends DurableObject {
 
   async health() {
     const state = await this.current();
-    const env = settings(this.runtime, state);
     return {
-      configured: Boolean(this.runtime.ADMIN_ADDRESS && state.policy && same(state.executor, signer(env).executor)),
-      scheduled: env.SCHEDULED === 'true', dryRun: env.DRY_RUN !== 'false',
+      protocol: 2, configured: Boolean(this.runtime.ADMIN_ADDRESS && state.policy && same(state.executor, signer(this.runtime).executor)),
+      scheduled: state.mode !== 'paused', dryRun: state.mode !== 'live',
     };
   }
 
   async fetch(request) {
     const { pathname, origin } = new URL(request.url);
-    if (pathname !== '/internal/sweep-admin') return new Response(null, { status: 404 });
     if (!this.runtime.ADMIN_ADDRESS) {
       await this.current();
       return fail('manager', 409);
     }
+    if (pathname === '/internal/sweep-channel' && request.method === 'POST') {
+      return register(request, await this.current(), this.ctx.storage, key);
+    }
+    if (pathname !== '/internal/sweep-admin') return new Response(null, { status: 404 });
     if (request.method === 'GET') {
       if (!this.challenge || this.challenge.until <= Date.now()) {
         this.challenge = { nonce: crypto.randomUUID(), until: Date.now() + 180000 };
@@ -134,18 +158,17 @@ export class MerchantSigner extends DurableObject {
     let data;
     try {
       const body = await request.json();
-      data = command(body.data);
+      data = planCommand(body.data);
       if (data.nonce !== this.challenge?.nonce || this.challenge.until <= Date.now()) return fail('expired', 409);
       const verified = await verifyMessage({ address: this.runtime.ADMIN_ADDRESS,
-        message: consoleMessage(origin, data), signature: body.signature });
+        message: planMessage(origin, data), signature: body.signature });
       if (!verified) return fail('denied', 403);
     } catch {
       return fail('denied', 403);
     }
-    // Recheck after asynchronous verification, and consume the nonce before any further await.
     if (data.nonce !== this.challenge?.nonce || this.challenge.until <= Date.now()) return fail('expired', 409);
     this.challenge = null;
-    if (data.action === 'status') return Response.json(await inspect(this.runtime, await this.current(), data.chainId));
+    if (data.action === 'status') return inspect(this.runtime, await this.current(), data.chainId);
     if (this.busy) return fail('busy', 409);
     this.busy = true;
     try {
@@ -156,21 +179,15 @@ export class MerchantSigner extends DurableObject {
       } else {
         const { executor } = signer(this.runtime);
         if (!same(executor, data.executor) || same(executor, data.policy.treasury)) return fail('wallet');
-        if (data.action === 'enable') {
-          if (JSON.stringify(data.policy) !== JSON.stringify(state.policy) ||
-            !(await inspect(this.runtime, state)).canEnable) return fail('rehearse', 409);
-          state.mode = 'live';
-        } else {
-          if (state.mode !== 'paused') return fail('pause', 409);
-          if (state.policy && !same(state.policy.treasury, data.policy.treasury)) return fail('treasury', 409);
-          const invalid = await validateAsset(this.runtime, data.policy);
-          if (invalid) return fail(invalid);
-          Object.assign(state, { policy: data.policy, mode: 'dry', executor, last: null });
-        }
+        if (state.policy && !same(state.policy.treasury, data.policy.treasury)) return fail('treasury', 409);
+        const invalid = await validatePlan(this.runtime, data.policy);
+        if (invalid) return fail(invalid);
+        Object.assign(state, { policy: data.policy, mode: data.action === 'enable' ? 'live' : 'dry',
+          executor, cursor: 0, nextAt: 0, last: {} });
       }
       state.version = crypto.randomUUID();
       await this.ctx.storage.put(key, state);
-      return Response.json(await inspect(this.runtime, state));
+      return inspect(this.runtime, state, data.chainId ?? 78756);
     } finally {
       this.busy = false;
     }
@@ -182,13 +199,9 @@ export class MerchantSigner extends DurableObject {
     try {
       const state = await this.current();
       if (!state.policy) return;
-      const env = settings(this.runtime, state);
-      // Continue tracking receipts for earlier policies, including after a pause or a chain change.
-      const otherChains = Object.keys(consoleNetworks).filter(id => env.SCHEDULED !== 'true' || id !== env.CHAIN_IDS);
-      await worker.scheduled(null, { ...env, SCHEDULED: 'false', CHAIN_IDS: otherChains.join(',') }, this.ctx);
-      if (env.SCHEDULED !== 'true') return;
-      const run = await executeTick(env, this.ctx);
-      state.last = { at: run.at, status: run.chains[0]?.status ?? run.result, tx: run.sweeps[0]?.tx ?? null };
+      const paths = await registered(this.ctx.storage, state.policy);
+      const progress = await runSchedule(this.runtime, this.ctx, state, paths);
+      Object.assign(state, progress);
       await this.ctx.storage.put(key, state);
     } finally {
       this.busy = false;

@@ -333,25 +333,29 @@ async function settlement(chain, s, receipt, canonical = false) {
   };
 }
 
+export async function reconcileScheduled(env, cfg, ctx, sent) {
+  const chain = resolveChain(cfg, sent.chainId);
+  if (!chain || chain.imputations.toLowerCase() !== sent.hub.toLowerCase()) return null;
+  const event = await env.dispatch.reconcile({
+    sent, rpc: (method, params) => rpc(chain.rpcUrl, method, params),
+    verify: async (record, receipt) => {
+      const result = await settlement(chain, record, receipt, true);
+      if (result?.event === 'sweep_confirmed' && env.scheduleStorage) {
+        await clearConfirmed(env.scheduleStorage, record);
+      }
+      return result;
+    },
+  });
+  if (event) ctx.waitUntil(notify(env, event));
+  return event;
+}
+
 async function settlePending(env, cfg, ctx, onlyChain) {
   if (env.dispatch) {
     const records = onlyChain ? [await env.dispatch.pending(onlyChain)] : await env.dispatch.list();
     for (const sent of records) {
       if (!sent || !cfg.chainIds.includes(String(sent.chainId))) continue;
-      const chain = resolveChain(cfg, sent.chainId);
-      if (!chain || chain.imputations.toLowerCase() !== sent.hub.toLowerCase()) continue;
-      const event = await env.dispatch.reconcile({
-        sent, rpc: (method, params) => rpc(chain.rpcUrl, method, params),
-        verify: async (record, receipt) => {
-          const result = await settlement(chain, record, receipt, true);
-          if (result?.event === 'sweep_confirmed' && env.scheduleStorage) {
-            await clearConfirmed(env.scheduleStorage, record);
-          }
-          return result;
-        },
-      });
-      if (!event) continue;
-      ctx.waitUntil(notify(env, event));
+      await reconcileScheduled(env, cfg, ctx, sent);
     }
     return;
   }
