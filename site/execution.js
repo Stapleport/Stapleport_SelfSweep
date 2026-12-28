@@ -3,7 +3,7 @@ import { executorBase, executorRequest } from './executor-client.js'
 import { executorBody, readExecutorStatus, readExecutorPlan } from './executor-plan.js'
 import { configVars, executorAddress } from './sweep-config.js'
 import { prepareRegistration, registerChannel } from './managed.js'
-import { definitions, describeMarket, el, errorText, renderReview, sample, short, tr } from './present.js'
+import { definitions, el, errorText, renderReview, sample, short, tr } from './present.js'
 import template from '../wrangler.sweep.jsonc'
 
 const fail = code => { throw Object.assign(new Error(code), { code }) }
@@ -12,7 +12,7 @@ const allowed = snap => Boolean(snap && snap.treasury !== sample)
 const needChannel = () => tr('先在上方用自己的国库地址查询收款通道。', 'Look up a channel with your own treasury address first.')
 const privateNote = () => tr('请确认网址属于你自己的服务。仅在核对时向该网址发送专用令牌，本页不保存令牌。', 'Verify this gateway belongs to you. Only this gateway receives the control token. The page keeps it in memory.')
 
-export function createExecution({ get, run, setPlan, update, claim, copy, notify }) {
+export function createExecution({ get, run, setPlan, update, claim, copy, notify, refreshSigner }) {
   let method = 'self', linking = false, access = null, proposal = null, registration = null
   let read = 0, gas = null, lastAddress = null, uncertain = false
   const repo = el('repoLink').href
@@ -117,21 +117,10 @@ export function createExecution({ get, run, setPlan, update, claim, copy, notify
     }
   }
 
-  function showRegistration() {
-    const { network, snapshot } = get()
-    if (!allowed(snapshot) || registration) return
-    const { body } = prepareRegistration({ network, snapshot })
-    definitions('serviceReview', [...describeMarket(network),
-      [tr('国库', 'Treasury'), body.treasury], [tr('通道编号', 'Channel ID'), body.channel],
-      [tr('收款地址', 'Payment address'), snapshot.address],
-      [tr('当前待归集', 'Current balance'), formatUnits(snapshot.balance, network.decimals) + ' ' + network.asset],
-    ])
-    el('registration').showModal()
-  }
-
   async function register() {
-    const { network, snapshot } = get()
-    if (!allowed(snapshot) || registration) return
+    const { network, snapshot, pending } = get()
+    if (!allowed(snapshot) || registration || pending) return
+    el('register').textContent = tr('登记中…', 'Registering…')
     try { registration = await registerChannel({ network, snapshot }) }
     catch (error) {
       if (error.code === 'managed-unknown') registration = { unknown: true }
@@ -146,13 +135,21 @@ export function createExecution({ get, run, setPlan, update, claim, copy, notify
       try { prepareRegistration({ network, snapshot }) }
       catch (error) { hint = errorText(error.code) }
     }
-    el('register').disabled = Boolean(busy || pending || registration || hint)
-    el('serviceStatus').dataset.blocked = String(Boolean(hint || registration?.unknown))
-    el('serviceStatus').textContent = hint || (registration?.unknown ? errorText('managed-unknown') : registration ?
-      (registration.reused ? tr('此通道已登记。', 'Already registered. ') : tr('已登记。', 'Registered. ')) +
-      (registration.listed ? tr('已进入代归集列表，请继续核对回执。', 'Listed for service. Verify the final receipt.') :
-        tr('尚未进入执行列表，等待新增收款和费用检查。', 'Waiting for new funds and fee checks.')) :
-      tr('登记将向 SP 发送通道资料，确认前不会提交。', 'Channel details are shared with Stapleport only after confirmation.'))
+    const button = el('register')
+    button.disabled = Boolean(busy || pending || registration || hint)
+    if (!busy) button.textContent = registration?.unknown ? tr('待核实', 'Unconfirmed')
+      : registration ? tr('已登记', 'Registered') : tr('登记', 'Register')
+    const status = el('serviceStatus')
+    status.dataset.blocked = String(Boolean(hint || registration?.unknown))
+    if (hint) status.textContent = hint
+    else if (registration?.unknown) status.textContent = errorText('managed-unknown')
+    else if (registration) status.textContent = registration.listed
+      ? tr('已进入代归集列表，归集后请核对国库到账。', 'Listed for service. Check your treasury after the sweep.')
+      : tr('SP 将跟进此通道的新增收款。', 'Stapleport will monitor new payments to this channel.')
+    else status.textContent = (snapshot.balance > 0n
+      ? tr('首次登记只跟进新收款，已有余额不会触发归集。', 'Initial registration only tracks new deposits. Existing funds will not trigger a sweep. ')
+      : tr('请在付款前登记。', 'Register before payment. ')) +
+      tr('SP 可能公示通道收款，并从归集款中扣除 Gas 补偿。', 'Stapleport may list channel activity publicly and recover gas costs from proceeds.')
   }
 
   function renderRemote({ network, snapshot, busy, pending }) {
@@ -225,7 +222,6 @@ export function createExecution({ get, run, setPlan, update, claim, copy, notify
       button.disabled = Boolean(busy || pending)
       el(type + 'Panel').hidden = type !== method
     }
-    el('connect').hidden = method !== 'wallet'
     for (const input of document.querySelectorAll('#selfPanel input, #selfPanel select, #selfPanel button')) {
       input.disabled = Boolean(busy || pending)
     }
@@ -244,6 +240,7 @@ export function createExecution({ get, run, setPlan, update, claim, copy, notify
     if (type === method) return
     disconnect()
     method = type
+    refreshSigner()
     update()
     if (type === 'self' && !linking) refreshGas()
   }
@@ -266,11 +263,7 @@ export function createExecution({ get, run, setPlan, update, claim, copy, notify
   el('previewRemote').onclick = () => run(preview, 'preview')
   el('fundOperator').onclick = el('fundRemote').onclick = () => claim('executor')
   el('copyOperator').onclick = () => copy('remoteAddress')
-  el('register').onclick = () => run(showRegistration)
-  el('confirmRegistration').onclick = () => {
-    el('registration').close()
-    run(register, 'registering')
-  }
+  el('register').onclick = () => run(register, 'registering')
   window.addEventListener('pagehide', disconnect)
   return { render, reset, identity, refreshGas, submit, wallet: () => method === 'wallet' }
 }

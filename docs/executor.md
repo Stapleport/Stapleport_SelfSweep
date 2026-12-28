@@ -2,7 +2,7 @@
 
 [SelfSweep](../README.md) · [模板](../wrangler.sweep.jsonc) · [连接已有执行器](./control.md) · [只读网关](./gateway.md)
 
-私有 Worker 负责按你的策略归集到指定国库。只填国库**公开地址**。执行账号是另一个专用钱包，须先有目标链的原生币支付 Gas。演练只需执行账号公开地址，实发才需要独立的执行私钥。**切勿将国库私钥交给执行器，也不要在网页或网关配置任何钱包私钥。**
+私有 Worker 按你的策略将通道收款归集到指定国库。国库**公开地址**由你填写，连接网页钱包不会自动填入。执行账号使用独立钱包，须先有目标链的原生币支付 Gas。在测试链给执行账号领 Gas 与向通道或订单模拟付款分开操作。演练只需执行账号公开地址，实发才需要独立的执行私钥。**切勿将国库私钥交给执行器，也不要在网页或网关配置任何钱包私钥。**
 
 Use a separate, prefunded gas wallet. Rehearsals need only public addresses. Store its signing key in your private Worker only. Browser wallet signing and [SP managed collection](./control.md#managed) are separate options.
 

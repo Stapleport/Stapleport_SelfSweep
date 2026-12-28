@@ -34,7 +34,7 @@ JSON
 | 国库 / Treasury | `0x1111111111111111111111111111111111111111` |
 | 通道标识 / Channel ID | `demo-000001` |
 | `path` / bytes32 | `0x54f189051460854b0fe46924577c6a48852cb1ff28fbad685b07fbc294b9e125` |
-| 收款地址 / Channel address | `0xF040A6C3bb968cCCFC8DfFA13FDFb01e1769166E` |
+| 通道地址 / Channel address | `0xF040A6C3bb968cCCFC8DfFA13FDFb01e1769166E` |
 | 原生币 / Native token | `0x0000000000000000000000000000000000000000`，1 USDSP = 10¹⁸ wei |
 | 测试 ERC-20 / `registry.chains[78756].Test_usdt` | `0x7B14492FBb6Aa8ADE9BDFf6fdFe8BeF5a4a1291d`，TUSDT，18 位小数 |
 
@@ -46,7 +46,7 @@ selfsweep_rpc_read <<'JSON'
 JSON
 ```
 
-为每位用户分配长期收款地址时，给同一国库下的每位用户分配唯一、随机、稳定的通道标识。需要按订单隔离就每单分配新标识。先保存映射及基线，再展示地址。不要重用旧用户的通道。更换网络、Hub 或国库时重新派生并核对。
+为每位用户分配长期通道地址时，给同一国库下的每位用户分配唯一、随机、稳定的通道标识。需要按订单隔离就每单分配新标识。先保存映射及基线，再展示地址。不要重用旧用户的通道。更换网络、Hub 或国库时重新派生并核对。
 
 示例用 `keccak256(stringToHex(id))` 对原样 UTF-8 字节求哈希，限定 4 至 64 个 ASCII 字母、数字、下划线或连字符，区分大小写。[本仓工具包](../src/portable/collect-kit/index.js) 用 `toBytes(id)`，会把形如 `0x1234` 的值当成十六进制字节。示例拒绝这类标识。不要把邮箱、用户名等个人信息写进标识，公开哈希仍可能被猜中。
 
@@ -69,7 +69,7 @@ done
 
 | 调用 / Contract call | 读取结果 / Decoded result |
 | --- | --- |
-| Hub · `getwalletadd(treasury, path)` | `checkpoint.address`，预期收款地址。派生地址无需发送部署交易 |
+| Hub · `getwalletadd(treasury, path)` | `checkpoint.address`，即给付款人的通道地址或订单地址。派生地址无需发送部署交易 |
 | Hub · `gettokensreceiveds(treasury, [{token, paths:[path]}])` | `result[0].accountinfos[0]` 内的 `path`、`token`、`account` 必须匹配，`balance` 为当前待归集额，`paid_total` 为累计转出额，`received` 为累计收款额 |
 | Hub · `treasuryView(treasury)` | 从 0 计数，`[3]` 为仅事件模式，`[6]` 为授权归集地址，`[7]` 为免协议费标记，`[8]` 和 `[9]` 是国库计数器，不能据此统计用户入金笔数 |
 | Hub · `long_system_log()` | `history.logAddress`，本区块的 LongSystemLog 地址 |
@@ -113,7 +113,7 @@ JS
 <a id="tusdt"></a>
 ### TUSDT 同地址独立核算 · Token reads
 
-同一 Hub、国库和通道编号在 78756 上派生同一个收款地址。查询时必须区分资产。上面的 viem 示例把 `const token = zeroAddress` 改为 `const token = registry.chains[78756].Test_usdt` 即可读取 TUSDT。Gas 仍由执行账号用 USDSP 支付。
+同一 Hub、国库和通道编号在 78756 上派生同一个通道地址。查询时必须区分资产。上面的 viem 示例把 `const token = zeroAddress` 改为 `const token = registry.chains[78756].Test_usdt` 即可读取 TUSDT。Gas 仍由执行账号用 USDSP 支付。
 
 [网页读取器](../site/chain-read.js)可直接传入 [`testToken`](../site/networks.js)。以下命令读取公开测试向量，不连接钱包。
 
@@ -165,7 +165,7 @@ jq '{fromPreviousWei:.deltaWei,checkpoint}' <<<"$NEXT"
 
 - **按金额对账**。`received = balance + paid_total`。两次读取间先收到 2 和 3 USDSP、再归集 5 USDSP，余额可能仍为零，累计差额仍为 5 USDSP。一次差额可能包含多笔，无法据此还原付款人、笔数和交易哈希。
 - **按笔入账**。若只接受原生币直接转账，自行从上次已处理高度的下一块扫描至 `finalized`。用 `eth_getBlockByNumber(height, true)` 取完整交易，筛选 `to` 等于已登记地址且 `value > 0` 的交易。用 `eth_getTransactionReceipt(hash)` 验证 `status = 0x1`、交易哈希、区块号、区块哈希和交易索引。按 `(chainId, transactionHash)` 去重，入账金额取 `value`。内部合约转账不在这套筛选范围内，需要单独的执行追踪和去重规则，缺少证据时进入人工核对。
-- **ERC-20 逐笔核实**。核对规范区块内成功回执的 `Transfer`，仅接受指定代币合约发出的有效日志。检查收款地址和金额，按 `chainId + token + transactionHash + logIndex` 去重。代币金额取日志中的最小单位，交易 `value` 只表示附带的原生币。[TUSDT 水龙头验收](../site/test-payment.js)会按同一回执中该通道转入减转出的净额核对 1,000 TUSDT。
+- **ERC-20 逐笔核实**。核对规范区块内成功回执的 `Transfer`，仅接受指定代币合约发出的有效日志。检查通道地址或订单地址及金额，按 `chainId + token + transactionHash + logIndex` 去重。代币金额取日志中的最小单位，交易 `value` 只表示附带的原生币。[TUSDT 水龙头验收](../site/test-payment.js)会按同一回执中该通道转入减转出的净额核对 1,000 TUSDT。
 - **持久化**。接入方在同一数据库事务内校验旧进度、写入账本、更新高度与哈希，并对重复任务设置唯一约束。若逐笔入账，累计差额只用于对账，避免重复记账。部分付款、多付、迟到款及未匹配款按自己的业务规则处理。示例不保存进度，也不提供常驻监听器。
 
 ## 4. 按固定区块翻查归集记录
@@ -210,7 +210,7 @@ console.log({ normal, lean })
 
 签名前按 [`prepareSweep`](../site/chain.js) 的顺序复查。固定的历史快照只用于核账。
 
-1. 用钱包的 `eth_chainId`、`eth_accounts` 核对 78756 和签名账号。重新取 `latest` 高度，在该高度读通道、国库设置和 `logicOf(data.slice(0,10))`。入口逻辑为零地址、出现未经核实的路由变更、余额为零时停止。`collect_auth` 非零时使用国库或授权账号。零地址表示此项未限制触发人，仍须通过模拟。
+1. 刷新时页面用 `eth_accounts` 读取钱包仍授权的账号，不弹窗、不自动填写国库。预检时用 `eth_chainId`、`eth_accounts` 核对 78756 和签名账号。重新取 `latest` 高度，在该高度读通道、国库设置和 `logicOf(data.slice(0,10))`。入口逻辑为零地址、出现未经核实的路由变更、余额为零时停止。`collect_auth` 非零时使用国库或授权账号。零地址表示此项未限制触发人，仍须通过模拟。
 2. 普通模式若免协议费则费用为零，否则对 `owner_fee`、`helper_fee`、`affiliate_fee` 分别计算 `balance * rate / 10n ** 18n` 后向下取整再求和。费用达到余额时停止。协议费用和签名人承担的网络费分开估算。
 3. 获取 `eth_gasPrice`，检查 `eth_getBalance(account, "pending")`。页面的价格上限是 50 gwei。构造 `{from: account, to: Hub, value: "0x0", data, gasPrice}`，通过 `eth_estimateGas` 估算，取 `gas = (estimate * 12n + 9n) / 10n`。签名人余额应覆盖 `gas * gasPrice`。JSON-RPC 数量使用最短十六进制字符串。
 4. 对带 `gas` 的同一对象执行 `eth_call([tx, "latest"])`，期望返回 `0x`。预检失败或参数变化时重新核对。模拟通过后链上状态仍可能发生变化。
@@ -229,7 +229,7 @@ console.log({ normal, lean })
 
 - **钱包手动归集**。用 [`createSession(network)`](../site/chain.js) 选择 `testnet` 或 `testToken`。调用 `session.prepareSweep({ treasury, order, account, mode, provider })`，用户复核并确认后才调用 `session.sendSweep(plan, { provider, onHash })`。相同钱包发起 `eth_sendTransaction`，目标为 Hub，`chainId: "0x133a4"`，附带金额 0。`selector` 和 `logic` 仅供核对。发送前重新报价，Gas 单价、余额等关键信息变化或 Gas 限额需上调时重做预览。
 - **自托管执行器**。通过[控制接口](control.md)查询、预览并按需单独确认提交，或按[私有部署](executor.md)启用定时扫描。浏览器不会收到执行私钥。`DRY_RUN="true"` 只演练。
-- **SP 代归集**。需另行[登记通道](control.md#managed)。登记时提交原始编号。只有官方服务确认支持的市场才可登记。登记前已有余额属于基线，后续收款是否归集还受条件限制。
+- **SP 代归集**。选择服务不会自动登记。点击当前通道的[「登记」](control.md#managed)直接提交原始编号。只有官方服务确认支持的市场才可登记。登记前已有余额属于基线，后续收款是否归集还受条件限制。
 
 拿到哈希后立即持久化哈希和原交易计划。钱包会话内可用 `session.checkSweep(plan)`。保存了完整单通道计划时，重启后恢复整数类型，用 [`createConfirmation(session)`](../site/chain-confirm.js) 返回的函数核对 `(plan, hash)`。没有原计划或遇到结果不明时，按原哈希核账，避免重复签名。
 

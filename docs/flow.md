@@ -16,8 +16,8 @@ The last two questions have different answers. Two transfers before one sweep ca
 ## Run a first payment
 
 1. Select **Try example** for read-only inspection. Replace the sample treasury with **your own public test address** before funding a channel. Save a fresh order ID, chain, Hub, asset and amount in your application. The browser keeps the order in this tab only.
-2. Under **03 · How to sweep**, pick who signs. For **Stapleport service**, check eligibility and register **before** paying. Registration sets a baseline for new receipts. For a quick manual test choose **Manual wallet**.
-3. On testnet `78756` use 1 USDSP due, or 1,000 TUSDT for the [token test](testnet.md#channel). Confirm the channel address and amount in the faucet prompt. Check your transaction hash and refresh after finality. For split payments, set 2 USDSP due and send 1 twice from a test wallet.
+2. Under **03 · How to sweep**, pick who signs. For **Stapleport service**, click **Register** on the current channel **before** paying. Selecting the service alone sends no registration. For a quick manual test choose **Manual wallet**.
+3. On testnet `78756` use 1 USDSP due, or 1,000 TUSDT for the [token test](testnet.md#channel). In the faucet prompt, check the amount, the channel or order address receiving this payment and the treasury that will receive the swept funds. Then confirm the simulated payment. Check your transaction hash and refresh after finality. For split payments, set 2 USDSP due and send 1 twice from a test wallet.
 4. Use a separate, permitted wallet with test USDSP for gas. For a stored record choose **Standard** with `event_switch=false`. Preview the plan, check the signer, Hub, treasury, token, zero attached value and fees. Approve in your wallet only if you intend to send. Verify the stored gross amount and treasury proceeds after finality.
 5. Try **Lean** on a fresh ID. Verify `LeanCollect` in the transaction receipt. To recover a previous channel, enter the same ID, treasury and asset under **Fixed address**.
 
@@ -96,7 +96,7 @@ See [callable ABI examples](rpc.md), [gateway payloads and errors](gateway.md), 
 <a id="paths"></a>
 ### 2. 先确定谁签名，再测试付款
 
-进入[订单页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh)或[固定地址页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh)。确认测试链 `78756`，填写自己控制的测试国库公开地址，保存完整编号和收款地址。「查看示例」只供查询。网页订单只存在当前页面，重载后可按原编号、国库和资产在固定地址模式复查。
+进入[订单页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh)或[固定地址页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh)。确认测试链 `78756`，在第 01 区填写自己控制的测试国库地址，点「查询通道地址」或「生成订单地址」。保存完整编号和第 02 区显示的通道地址或订单地址。「查看示例」只供查询。网页订单只存在当前页面，重载后可按原编号、国库和资产在固定地址模式复查。
 
 在「03 归集方式」选择一条路径。同一通道避免多个执行方同时操作。
 
@@ -104,9 +104,9 @@ See [callable ABI examples](rpc.md), [gateway payloads and errors](gateway.md), 
 | --- | --- | --- |
 | 自托管执行器 | 自己的私有 Worker 使用专用 Gas 账户。可以设置定时扫描，也可以从已连接的网页触发 | 先在「配置执行器」填独立执行账号的公开地址，选择普通、精简零补偿或精简带补偿。下载的配置默认只演练、关闭定时。按[私有部署](executor.md)和[连接说明](control.md)核对执行账号、权限和计划 |
 | 钱包手动归集 | 连接的钱包逐笔签名并支付 Gas。可切换到获准归集的独立钱包，让国库保持离线 | 选普通归集或精简零补偿，预览后在钱包核对网络、Hub、调用方法、资产、执行人、国库、附带金额 0、扣费和净额 |
-| SP 代归集 | SP 服务按条件触发并先付 Gas，可能从收款中扣除补偿 | **先登记，后付款**。用户确认后，页面向官方服务发送链、资产、国库与原始通道编号。首次登记时已有收款计入基线，服务检查后续新增收款。需 `collectAuth` 为零地址且官方支持对应网络、Hub 和资产。登记结果与最终归集回执分开核对，见[登记条件](control.md#managed) |
+| SP 代归集 | SP 服务按条件触发并先付 Gas，可能从收款中扣除补偿 | **先登记，后付款**。选中服务不会提交。点击当前通道的「登记」即提交链、资产、国库与原始通道编号。首次登记时已有收款计入基线，服务检查后续新增收款。需 `collectAuth` 为零地址且官方支持对应网络、Hub 和资产。登记结果与最终归集回执分开核对，见[登记条件](control.md#managed) |
 
-**模拟收款。** 在「02 通道收款地址」确认领币，选择 USDSP 时向通道转入 1 个测试 USDSP，选择 TUSDT 时默认发放 1,000 个测试 TUSDT。两者都是 18 位小数。用自托管或手动钱包时，另外给执行账号领取 1 测试 USDSP 付 Gas。也可自己转账。水龙头有额度限制，结果不明时先核对哈希和余额。详见[测试步骤](testnet.md#channel)。
+**模拟付款。** 在第 02 区点「模拟付款 1 USDSP」或「模拟付款 1,000 TUSDT」。水龙头本次转入通道地址或订单地址，归集后款项入账国库。核对两处地址与金额后点「确认模拟付款」。自托管或手动归集时，另给执行账号领取 1 测试 USDSP 付 Gas。也可自己转账。水龙头有额度限制，结果不明时先核对哈希和余额。详见[测试步骤](testnet.md#channel)。
 
 刷新到最终确认区块，核对应收和累计额，再按所选路径预览或核对服务执行状态。取得交易哈希后先保存。待确认或需人工复核时继续查原哈希。完成后核对累计转出、国库实收和对应的流水或事件。
 
@@ -136,7 +136,7 @@ See [callable ABI examples](rpc.md), [gateway payloads and errors](gateway.md), 
 
 按 `链号 + Hub + 日志合约 + 国库 + 记录 ID` 去重归集记录。短指纹仅供辅助核对，可能冲突。流水接口在取回每页 50 条之后筛选资产，空页也要检查 `hasMore`。跨页有新记录插入时，重叠读取并去重。需要一致快照时按[直连示例](rpc.md)固定区块再分页。每笔原生币直接转账按链号与交易哈希去重，ERC-20 还需核实代币合约及日志序号。
 
-**地址与密钥。** 第 01 区的国库地址决定归集目的地，第 02 区的通道地址给付款方使用，无需为每条通道生成私钥或准备 Gas。第 03 区选择签名方。手动签名时私钥由钱包保管。自托管实发时只把独立执行账号私钥存入私有 Worker Secret。SP 代归集只需登记，无需交出私钥。不要把钱包私钥粘贴到网页、编号、仓库或公开 Worker。
+**地址与密钥。** 第 01 区的国库地址决定归集目的地，第 02 区的通道地址或订单地址给付款方使用，无需为每条通道生成私钥或准备 Gas。第 03 区选择签名方。点击页顶常驻的钱包地址可复制地址或切换网络。刷新只读取仍获授权的账号，不弹窗、不自动填写国库。手动签名时私钥由钱包保管。自托管实发时只把独立执行账号私钥存入私有 Worker Secret。SP 代归集只需登记，无需交出私钥。不要把钱包私钥粘贴到网页、编号、仓库或公开 Worker。
 
 **Gas 与权限。** 执行账号发交易前必须已有原生币，零余额无法靠事后补偿启动。只保留足够的 Gas 储备，避免给该账号其他资产、转账额度或国库管理权限。`collect_auth` 非零时，核对授权的归集人。独立执行账号泄露仍可能影响归集节奏和可用性。上线前自行核对部署、合约权限、RPC、页面来源与钱包签名内容。
 

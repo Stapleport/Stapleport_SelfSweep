@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
-<body>
+<body id="top">
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
   <symbol id="wallet" viewBox="0 0 24 24"><path d="M19 9V6H5a2 2 0 0 1 0-4h12v4M3 4v15a2 2 0 0 0 2 2h14v-5M21 10h-5a3 3 0 0 0 0 6h5Z"/><path d="M16 13h.1"/></symbol>
   <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
@@ -25,11 +25,25 @@
 </svg>
 <header>
   <div class="wrap top">
-    <a class="brand" href="./" aria-label="SelfSweep · Stapleport"><img alt="" src="mark.svg" width="37" height="37"><span>SelfSweep</span><small>by Stapleport</small></a>
+    <a class="brand" href="#top" aria-label="SelfSweep · Stapleport"><img alt="" src="mark.svg" width="37" height="37"><span>SelfSweep</span><small>by Stapleport</small></a>
     <nav>
       <button class="quiet" id="guideOpen"><svg><use href="#book"/></svg><span data-en="Guide">使用指南</span></button>
       <button class="quiet" id="language" aria-label="Change language">EN</button>
-      <button id="connect" class="btn primary"><svg><use href="#wallet"/></svg><span id="connectText" data-en="Connect wallet">连接钱包</span></button>
+      <div id="walletNav">
+        <button id="connect" class="btn primary" type="button" aria-controls="walletInfo">
+          <svg aria-hidden="true"><use href="#wallet"/></svg>
+          <span id="connectText">连接钱包</span><span id="connectShort" aria-hidden="true"></span>
+        </button>
+        <div id="walletInfo" role="group" aria-labelledby="walletHeading" hidden>
+          <div class="row">
+            <strong id="walletHeading" data-en="Browser wallet">浏览器钱包</strong>
+            <button class="link" type="button" id="copyWallet"><svg aria-hidden="true"><use href="#copy"/></svg><span data-en="Copy address">复制地址</span></button>
+          </div>
+          <code id="walletAddress" dir="ltr"></code>
+          <div id="walletNetwork"></div>
+          <button class="link" type="button" id="walletSwitch" hidden></button>
+        </div>
+      </div>
     </nav>
   </div>
 </header>
@@ -65,7 +79,7 @@
       <form id="query">
         <div class="row"><label for="treasury" data-en="Treasury address">国库地址</label><button class="link" type="button" id="useAccount" data-en="Use wallet address">使用钱包地址</button></div>
         <input id="treasury" type="text" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="0x…" aria-describedby="publicNote">
-        <small class="hint" id="publicNote" data-en="Only your public EVM address. Keep keys offline.">只填国库的 EVM 公开地址，私钥留在你手中。</small>
+        <small class="hint" id="publicNote" data-en="Sweeps go here. Enter your public EVM address only.">归集后资金转到这里。只填 EVM 公开地址。</small>
         <div class="row"><label for="order" id="orderLabel">通道编号</label><div class="idButtons"><button type="button" class="link" id="copyId" data-en="Copy ID" hidden>复制编号</button><button class="link" type="button" id="random">随机生成</button></div></div>
         <input id="order" type="text" value="demo-000001" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="orderNote">
         <small class="hint" id="orderNote"></small>
@@ -73,11 +87,11 @@
           <label for="due" id="priceLabel"></label>
           <input type="text" inputmode="decimal" autocomplete="off" id="due" maxlength="100" value="1">
         </div>
-        <button class="btn primary wide" id="derive" type="submit"><span id="deriveText">查询收款地址</span><svg><use href="#arrow"/></svg></button>
+        <button class="btn primary wide" id="derive" type="submit"><span id="deriveText">查询通道地址</span><svg><use href="#arrow"/></svg></button>
       </form>
     </section>
     <section class="card summary" aria-live="polite">
-      <div class="row heading"><h2><b>02</b><span data-en="Payment address">通道收款地址</span></h2><button class="ghost" id="refresh" disabled><svg><use href="#redo"/></svg><span data-en="Refresh">刷新</span></button></div>
+      <div class="row heading"><h2><b>02</b><span id="destinationTitle">通道地址</span></h2><button class="ghost" id="refresh" disabled><svg><use href="#redo"/></svg><span data-en="Refresh">刷新</span></button></div>
       <div id="idle">
         <svg viewBox="0 0 420 148" class="flow" aria-hidden="true">
           <defs>
@@ -100,7 +114,8 @@
         <div class="amount"><strong id="balance"></strong><span id="asset">USDSP</span></div>
         <div id="bill" hidden><span id="billState"></span><span id="billProgress"></span></div>
         <div class="stats"><div><span data-en="Total received">累计收款</span><strong id="received"></strong></div><div><span data-en="Swept · gross">已归集毛额</span><strong id="paid"></strong></div></div>
-        <div class="pay-tip"><span id="payText"></span><button id="payLink" class="ghost" data-en="Send 1 test USDSP" hidden>转入 1 测试币</button></div>
+        <div class="pay-tip"><span id="payText"></span><button id="payLink" class="ghost" hidden>模拟付款 1 USDSP</button></div>
+        <div id="paymentResult" role="status" hidden></div>
       </div>
     </section>
   </div>
@@ -181,14 +196,12 @@
       </div>
     </section>
     <section id="servicePanel" class="method-body" hidden>
-      <p class="hint" data-en="Stapleport monitors new deposits to the registered address. The service pays gas upfront and may recover costs from proceeds. No private key or wallet connection is needed.">登记地址后，Stapleport 跟进后续新增收款。服务先付 Gas，归集时可能从收款中扣除补偿。无需提供私钥或连接钱包。</p>
-      <p class="hint" data-en="Register before testing a payment. The existing balance becomes the baseline. Registration alone does not sweep it.">建议先登记再测试付款。首次登记时，已有余额会计入基线，单靠登记不会触发这部分归集。</p>
       <div class="row action-row">
         <div>
           <p id="serviceStatus" class="hint" role="status"></p>
           <a class="link" href="https://collect.stapleport.com/#/managed/teach" target="_blank" rel="noopener noreferrer"><span data-en="Service guide">查看代归集规则</span><svg><use href="#out"/></svg></a>
         </div>
-        <button id="register" class="btn primary" data-en="Review registration">核对登记信息</button>
+        <button id="register" class="btn primary" type="button">登记</button>
       </div>
     </section>
     <section id="walletPanel" class="method-body" hidden>
@@ -251,12 +264,12 @@
   <div class="row"><h2 data-en="Test the whole flow">完整测试流程</h2><button class="icon" aria-label="Close" data-close><svg><use href="#close"/></svg></button></div>
   <ol id="testGuide">
     <li data-en="Enter your test treasury address and a stable ID per user. Keep that mapping in your system. The preview example is read-only.">填入自己的测试国库地址。每位用户分配一个固定编号，在自己的系统保存对应关系。示例只供查看。</li>
-    <li data-en="Choose 1 USDSP to test native payments or 1,000 TUSDT to test a token swap. Save the order ID. Only send USDSP to the signer for initial gas.">选 USDSP 可模拟支付 1 个原生币，选 TUSDT 可转入 1,000 个测试代币。订单请保存编号。执行账号启动时另领 USDSP 支付 Gas。</li>
+    <li data-en="Simulate a payment of 1 USDSP or 1,000 TUSDT. The faucet pays the channel or order address. Sweeps go to your treasury. Save the order ID. Fund the signer separately for gas.">点「模拟付款」，水龙头向通道或订单地址转入 1 USDSP 或 1,000 TUSDT。归集后资金才进入国库。订单请保存编号。执行账号另领 USDSP 支付 Gas。</li>
     <li data-en="To reimburse gas, choose TUSDT, deploy a private executor with Lean reimbursement and set both caps. In preview, compare the sale amount, treasury proceeds and USDSP reimbursement.">测试代币补偿时，选 TUSDT 和「自托管执行器」，选精简归集的补偿策略并配置两项上限。连接部署好的执行器，预览卖出数量、国库净收和 USDSP 补偿。</li>
     <li data-en="For a quick test, choose Manual wallet, switch to SP Testnet and preview a Standard sweep. To sign privately, deploy an executor and connect its gateway. For Stapleport service, register before paying.">快速测试可选「钱包手动归集」，切到 SP 测试链后预览普通归集。自托管时先部署自己的执行器，再连接网关。选择 SP 代归集时请在付款前登记。</li>
     <li data-en="Verify the treasury record. Two deposits before the first sweep can become one record. Later native transfers can forward automatically on an activated channel. Try Lean on a new channel to compare its receipt.">核对国库合约流水。首次归集前的两笔转入可能合并成一条记录。通道激活后，原生币再转入可能立即入库。换新通道可对比精简归集回执。</li>
   </ol>
-  <p id="liveGuide" hidden data-en="Mainnet uses real assets. Check the network, token contract, treasury and payment address. Save the ID. Start with a small transfer and wait for finality before previewing a sweep. Verify gas, fees and the destination in your wallet.">正式网使用真实资产。先核对网络、代币合约、国库及收款地址并保存编号。小额转入，等待最终确认后再预览归集。在钱包核对网络费、扣费和目标地址。</p>
+  <p id="liveGuide" hidden data-en="Mainnet uses real assets. Check the network, token contract, treasury and payment address. Save the ID. Start with a small transfer and wait for finality before previewing a sweep. Verify gas, fees and the destination in your wallet.">正式网使用真实资产。先核对网络、代币合约、国库和付款人使用的地址，保存编号。小额转入，等待最终确认后再预览归集。在钱包核对网络费、扣费和目标地址。</p>
   <div class="row"><a data-faucet class="link" target="_blank" rel="noopener noreferrer"><span data-en="Open faucet">打开水龙头</span><svg><use href="#out"/></svg></a><a class="btn primary" id="docsLink" target="_blank" rel="noopener noreferrer"><span data-en="Integration guide">工程接入说明</span><svg><use href="#out"/></svg></a></div>
 </dialog>
 <dialog id="confirm">
@@ -271,16 +284,10 @@
   <p data-en="Transfers and fees use real assets. Confirm the chain and asset even if the address looks familiar. This clears the current demo. Your wallet stays on its current network.">转账和网络费均使用真实资产。即使地址相同，也需核对链和资产。切换会清空当前演示，钱包网络保持不变。</p>
   <div class="row"><button class="quiet" data-close data-en="Cancel">取消</button><button id="acceptMarket" class="btn primary" data-en="Use mainnet">确认使用正式网</button></div>
 </dialog>
-<dialog id="registration">
-  <h2 data-en="Register with Stapleport">确认向 SP 登记通道</h2>
-  <dl id="serviceReview"></dl>
-  <p data-en="Send this network, treasury, channel ID and asset to api.stapleport.com. Channel activity may be publicly listed. New receipts are checked for eligibility. Registration does not guarantee a sweep.">将向 api.stapleport.com 提交以上网络、国库地址、通道编号和资产。通道收款情况可能公开显示。仅后续新增收款触发检查，是否归集取决于余额、权限和费用。</p>
-  <div class="row"><button class="quiet" data-close data-en="Cancel">取消</button><button class="btn primary" id="confirmRegistration" data-en="Register channel">确认登记</button></div>
-</dialog>
-<dialog id="claim">
+<dialog id="claim" aria-labelledby="claimTitle" aria-describedby="claimNote">
   <h2 id="claimTitle"></h2>
   <dl id="claimReview"></dl>
-  <p data-en="The public faucet receives this address on 78756. Limits apply. Wait for finality before requesting again. No wallet signature required.">将向公开水龙头提交此测试链地址。额度以水龙头为准，无需钱包签名。请等最终确认后再操作。</p>
+  <p id="claimNote"></p>
   <div class="row"><button class="quiet" data-close data-en="Cancel">取消</button><button id="claimConfirm" class="btn primary">确认领取</button></div>
 </dialog>
 <div id="toast" role="status" hidden></div>

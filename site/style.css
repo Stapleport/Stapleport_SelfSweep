@@ -17,7 +17,8 @@ button:disabled{cursor:default;opacity:.49;text-decoration:none}
 svg:not(.flow){display:inline-block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 code,.mono{font-family:var(--mono);font-size:14px;overflow-wrap:anywhere}
 .wrap{max-width:1112px;width:calc(100% - 80px);margin:0 auto}
-header{border-bottom:1px solid var(--line);background:#fff}
+html{scroll-padding-top:88px}
+header{position:sticky;top:0;z-index:4;border-bottom:1px solid var(--line);background:#fff}
 .top,.row,.intro,.controls,.tools,nav,.pay-tip{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .top{min-height:76px}
 .brand{gap:10px;font-size:22px;line-height:1.3}
@@ -31,7 +32,22 @@ nav{gap:16px}
 .quiet,.icon{padding:0 9px;color:#344e47}
 .quiet:hover,.icon:hover:not(:disabled){background:#e9eeeb;text-decoration:none}
 #language{font:600 13px var(--mono);border:1px solid var(--line);min-width:39px;min-height:33px}
-#connect{justify-content:center;max-width:100%}
+#walletNav{position:relative;flex:none}
+#connect{justify-content:center;max-width:100%;vertical-align:middle}
+#connect[aria-expanded]{font:550 13px var(--mono);padding:0 14px;gap:10px}
+#connect[aria-expanded] svg,#connectShort{display:none}
+#connect[aria-expanded]::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mint);flex:none}
+#connect[data-mismatch="true"]::before{background:#ffca74}
+#connect[aria-expanded]::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+#connect[aria-expanded="true"]::after{transform:translateY(2px) rotate(225deg)}
+#walletInfo{position:absolute;right:0;top:calc(100% + 10px);width:min(390px,calc(100vw - 28px));max-height:calc(100dvh - 90px);overflow:auto;padding:17px 18px;background:white;border:1px solid var(--line);border-radius:15px;box-shadow:0 12px 34px #132d2820;font-size:14px}
+#walletAddress{display:block;overflow-wrap:anywhere;font-size:13px;line-height:1.65;user-select:all;margin:10px 0;padding:9px 10px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+#walletNetwork{font-size:13px;color:var(--muted)}
+#walletSwitch{margin-top:8px;text-align:left}
+@media(max-width:960px){
+  #connect[aria-expanded] #connectText{display:none}
+  #connect[aria-expanded] #connectShort{display:inline}
+}
 .intro{margin:40px 0 25px;align-items:flex-end}
 .eyebrow{font:650 12px var(--mono);letter-spacing:.08em;color:#246f52;gap:10px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#31a56f;box-shadow:0 0 0 4px #dcf0e5;margin-left:4px}
@@ -79,7 +95,8 @@ form .hint{margin-bottom:16px}
 .stats div{min-width:0}
 .stats div+div{border-left:1px solid #cbe5d44d;padding-left:20px}
 .stats strong{font-size:19px;font-weight:510;display:block;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.pay-tip{border-top:1px solid #cbe5d435;padding-top:14px;font-size:13px}
+.pay-tip{flex-wrap:wrap;border-top:1px solid #cbe5d435;padding-top:14px;font-size:13px}
+#payText{flex:1 1 175px}
 .pay-tip a{white-space:nowrap;gap:3px}
 .action,.history{margin-top:20px}
 .controls{margin-top:17px;gap:22px}
@@ -118,6 +135,8 @@ dd{overflow-wrap:anywhere;color:var(--ink);font:14px/1.5 var(--mono)}
 footer{padding:22px 0 34px;border-top:1px solid var(--line);font-size:13px}
 footer a{color:var(--green)}
 dialog{width:min(544px,94%);padding:28px;color:var(--ink);max-height:88dvh;box-shadow:0 16px 70px #142d2d25}
+#claim{width:min(590px,94%)}
+#claimReview dd{user-select:all}
 dialog::backdrop{background:#0b282567;backdrop-filter:blur(2px)}
 dialog p,dialog ol{font-size:14px;line-height:1.7;margin:18px 0 24px}
 dialog ol{padding-left:20px}
@@ -164,7 +183,10 @@ dialog li::marker{font-weight:620;color:var(--green)}
   #language{min-width:30px;padding:5px;font-size:12px}
   nav{gap:5px}
   nav .btn{font-size:13px;padding:0 10px;gap:5px}
-  #connect svg{display:none}
+  #connect svg,#connect[aria-expanded]::after{display:none}
+  #connect[aria-expanded]{padding:0 9px;gap:6px;font-size:12px}
+  .top{gap:7px}
+  #walletInfo{padding:14px}
   .eyebrow{font-size:11px}
   .intro p{font-size:14px}
   h2{font-size:17px}
@@ -192,7 +214,7 @@ dialog li::marker{font-weight:620;color:var(--green)}
   dialog{padding:20px}
   dialog .row{flex-wrap:wrap}
 }
-@media(max-width:370px){.brand{font-size:16px}.brand img{width:25px;height:25px}.hint,.link{font-size:12px}nav .btn{padding:0 7px;font-size:12px}}
+@media(max-width:370px){#connect[aria-expanded]{padding:0 6px;font-size:11px;gap:5px}.brand{font-size:16px;gap:5px}.brand img{width:25px;height:25px}.hint,.link{font-size:12px}nav .btn{padding:0 7px;font-size:12px}}
 
 .settings{margin:0 0 17px;flex-wrap:wrap;gap:10px}
 .modes,.pickers,.idButtons{display:flex;align-items:center;gap:8px;min-width:0}
@@ -242,7 +264,9 @@ input:read-only{color:#596966}
   #signerChain{font-size:12px}
 }
 #claimResult{margin-top:13px;color:var(--muted);overflow-wrap:anywhere;font-size:13px}
-#claimResult code{display:block;font-size:12px}
+#paymentResult{margin-top:10px;color:#def2e9;overflow-wrap:anywhere;font-size:13px}
+#claimResult code,#paymentResult code{display:block;font-size:12px;user-select:all}
+@media(max-width:550px){.pay-tip{gap:8px}#payLink{min-height:38px}}
 .snippet{margin-top:16px}
 pre{padding:13px;border:1px solid var(--line);background:#fff;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 pre code{font-size:13px}

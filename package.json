@@ -1,6 +1,6 @@
 {
   "name": "stapleport-selfsweep",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "EVM order and fixed-address payments, read-only gateway and optional self-hosted sweeps",

@@ -13,20 +13,20 @@
 <a id="channel"></a>
 ## 测试通道收款 · Test a payment channel
 
-Open a [TUSDT order](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&asset=TUSDT&lang=en) or select USDSP. Enter your own test treasury. Keep the channel ID. A faucet request for a TUSDT channel uses the default allocation of 1,000 test tokens. The signer needs native USDSP even for token collections. Confirm each request separately. For the managed service, register an eligible channel **before** paying it.
+Open a [TUSDT order](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&asset=TUSDT&lang=en) or select USDSP. Enter your own test treasury. Keep the channel ID. The faucet sends the simulated payment to the channel or order address. The treasury receives the proceeds after collection. Request 1 USDSP separately for the signer’s gas. For the managed service, click **Register** on the current channel **before** paying it.
 
-1. 打开 [TUSDT 订单](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&asset=TUSDT&lang=zh)、[USDSP 订单](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh)或[固定地址页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh)。确认 78756、资产和合约。填自己控制的测试国库公开地址，生成并保存完整编号。**不要向「查看示例」的地址转账。** 计划使用 [SP 代归集](control.md#managed)时，先核对服务支持的资产并单独登记，再测试付款。
-2. 在「02 通道收款地址」核对收款地址与领币金额。USDSP 通道每次请求 1 个测试 USDSP，TUSDT 通道默认每次请求 1,000 个测试 TUSDT。订单应收可设为同一金额。确认后公开水龙头才会收到目标地址。保留交易哈希，等最终确认后刷新，核对所选资产的 `received` 和 `balance`。页面还会[核对 TUSDT 回执](../site/test-payment.js)，该次交易中通道净增须为 1,000 TUSDT。若结果不明，先查原哈希和余额。
+1. 打开 [TUSDT 订单](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&asset=TUSDT&lang=zh)、[USDSP 订单](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh)或[固定地址页](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh)。确认 78756、资产和合约。在第 01 区填写「国库地址」，保存完整编号，点「查询通道地址」或「生成订单地址」。**不要向「查看示例」的地址转账。** 计划使用 [SP 代归集](control.md#managed)时，先在当前通道点击「登记」，登记成功后再测试付款。
+2. 在第 02 区点「模拟付款 1 USDSP」或「模拟付款 1,000 TUSDT」。订单应收可设为同一金额。在水龙头确认框核对**本次转入的通道地址或订单地址**与**归集后入账的国库地址**，再点「确认模拟付款」。保留交易哈希，等最终确认后刷新，核对所选资产的 `received` 和 `balance`。页面还会[核对 TUSDT 回执](../site/test-payment.js)，该次交易中通道净增须为 1,000 TUSDT。若结果不明，先查原哈希和余额。
 3. 在「03 归集方式」选钱包手动归集或自托管执行器。执行账号单独领取 **1 测试 USDSP** 支付 Gas。给通道转入 TUSDT 不会给执行账号补足启动资金。仅预览时，私有执行器保留 `DRY_RUN="true"`，使用独立执行账号的公开地址。
 4. 预览普通归集时，核对国库已关闭仅事件模式、执行权限、预计协议费和净额。若自行确认并完成交易，等最终确认后核对 `Collect_token`、累计转出及国库实收。换新通道试精简归集，查 `LeanCollect` 回执。比较三种签名路径见[接入流程](flow.md#paths)。
 
-[网页领币逻辑](../site/faucet.js)先查询资产和余额。领取 1 USDSP 使用 `POST /v1/claim/amount`。TUSDT 通道使用 `POST https://faucet.stapleport.com/v1/claim`，只发送下面三个字段。`target` 替换为自己的通道地址，`asset` 填代币合约地址，发放量取水龙头配置。以下仅展示请求体。
+[网页领币逻辑](../site/faucet.js)先查询资产和余额。领取 1 USDSP 使用 `POST /v1/claim/amount`。TUSDT 通道使用 `POST https://faucet.stapleport.com/v1/claim`，只发送下面三个字段。`target` 填第 02 区的通道地址或订单地址，`asset` 填代币合约地址，发放量取水龙头配置。以下仅展示请求体。
 
 ```json
 {
   "chainId": 78756,
   "asset": "0x7B14492FBb6Aa8ADE9BDFf6fdFe8BeF5a4a1291d",
-  "target": "<自己的 78756 通道地址>"
+  "target": "<78756 通道地址或订单地址>"
 }
 ```
 

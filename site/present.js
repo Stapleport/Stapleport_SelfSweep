@@ -47,7 +47,7 @@ const messages = {
   'invalid-gas': ['Gas 预估超出允许范围，已停止签名。', 'Gas estimate outside the allowed range. Signing stopped.'],
   'faucet-unavailable': ['水龙头暂不可用，可查看水龙头页面的当前规则。', 'Faucet unavailable. Check the current limits on the faucet page.'],
   'faucet-balance': ['该地址已有足够的测试币，超过水龙头领取门槛。', 'The address already meets the faucet balance threshold.'],
-  'faucet-rejected': ['水龙头拒绝了请求，请检查收款地址和额度。', 'Faucet declined. Check the recipient and availability.'],
+  'faucet-rejected': ['水龙头拒绝了请求，请检查目标地址和额度。', 'Faucet declined. Check the recipient and availability.'],
   'faucet-unknown': ['领取结果尚未确认。请先刷新余额、核对记录，避免重复领取。', 'Faucet result unknown. Check the balances and activity before requesting again.'],
   'faucet-busy': ['该地址已有一笔领取请求。', 'A request is pending for that address.'],
   'executor-address': ['填写独立执行账号的公开地址，须与国库和通道不同。', 'Use a dedicated executor address distinct from the treasury and channel.'],
@@ -112,7 +112,6 @@ export function setLanguage(toggle = false) {
   for (const [node, zh] of translations) node.textContent = tr(zh, node.dataset.en)
   el('language').textContent = tr('EN', '中文')
   el('guideOpen').setAttribute('aria-label', tr('使用指南', 'Guide'))
-  el('copyAddress').setAttribute('aria-label', tr('复制收款地址', 'Copy payment address'))
   el('copySigner').setAttribute('aria-label', tr('复制执行地址', 'Copy signer address'))
   el('refreshSigner').setAttribute('aria-label', tr('刷新 Gas 余额', 'Refresh gas balance'))
   el('refreshSigner').title = el('refreshSigner').getAttribute('aria-label')
@@ -177,15 +176,17 @@ export function renderSettings(network, worker, billing, invoice) {
   el('fixedMode').setAttribute('aria-pressed', String(!billing))
   el('invoiceMode').setAttribute('aria-pressed', String(billing))
   el('setupTitle').textContent = billing ? tr('设置订单', 'Set up an order') : tr('设置收款通道', 'Set up a channel')
+  el('destinationTitle').textContent = billing ? tr('订单地址 · 给付款人', 'Order address for the payer') : tr('通道地址 · 给付款人', 'Channel address for the payer')
+  el('copyAddress').setAttribute('aria-label', billing ? tr('复制订单地址', 'Copy order address') : tr('复制通道地址', 'Copy channel address'))
   el('orderLabel').textContent = billing ? tr('订单编号', 'Order ID') : tr('通道编号', 'Channel ID')
   el('random').textContent = billing ? tr('新订单', 'New order') : tr('随机生成', 'Randomize')
   el('orderNote').textContent = billing
     ? tr('演示仅在本页保留。请复制编号，之后可在固定地址模式查询。', 'This demo stays in the open page. Save the ID for lookup in Fixed address.')
     : tr('区分大小写。同一用户再次收款时，复用原编号。', 'Case-sensitive. Save the same ID for repeat payments.')
   el('priceLabel').textContent = tr('应收金额', 'Amount due') + ' · ' + asset
-  el('deriveText').textContent = billing ? (invoice ? tr('核对付款', 'Check payment') : tr('生成订单地址', 'Create order')) : tr('查询收款地址', 'Get payment address')
+  el('deriveText').textContent = billing ? (invoice ? tr('核对付款', 'Check payment') : tr('生成订单地址', 'Create order')) : tr('查询通道地址', 'Get channel address')
   el('illustration').textContent = billing ? tr('一单一地址，按金额核对到账', 'One address per order') : tr('一人一地址，统一归集到国库', 'One address per user, one treasury')
-  el('startText').textContent = billing ? tr('填写国库和应收金额，生成独立收款地址。', 'Enter your treasury and the amount due to start.') : tr('填写国库地址和通道编号，查询时无需连接钱包。', 'Enter a treasury and channel ID. Reading needs no wallet.')
+  el('startText').textContent = billing ? tr('填写国库和应收金额，生成独立订单地址。', 'Enter your treasury and the amount due to start.') : tr('填写国库地址和通道编号，查询时无需连接钱包。', 'Enter a treasury and channel ID. Reading needs no wallet.')
   el('order').readOnly = billing
   el('due').readOnly = !!invoice
   el('price').hidden = !billing
@@ -268,16 +269,16 @@ export function renderChannel(snap, records) {
   el('address').textContent = snap.address
   el('copyAddress').hidden = example
   el('payLink').hidden = !market.testnet || example
-  el('payLink').textContent = market === testToken ? tr('转入 1,000 TUSDT', 'Send 1,000 TUSDT') : tr('转入 1 USDSP', 'Send 1 test USDSP')
+  el('payLink').textContent = market === testToken ? tr('模拟付款 1,000 TUSDT', 'Simulate 1,000 TUSDT') : tr('模拟付款 1 USDSP', 'Simulate 1 USDSP')
   for (const key of ['balance', 'paid', 'received']) el(key).textContent = units(snap[key])
   el('height').textContent = 'Finalized #' + snap.blockNumber
   el('payText').textContent = example
     ? tr('示例只供查看。请换成自己的国库地址再测试。', 'Read-only example. Use your own treasury to test payments.')
     : !market.testnet ? market.name + ' · ' + market.asset + tr('，仅转入已核对的资产。', ' only. Check the asset before transfer.')
-      : market === testToken ? tr('测试代币归集可换出 USDSP 补偿执行账号。', 'Test a swap to reimburse the signer in USDSP.')
+      : market === testToken ? tr('水龙头代付测试币。归集时可换出 USDSP 补偿执行账号。', 'The faucet pays. A sweep can swap tokens to reimburse gas.')
       : snap.paid > 0n
         ? tr('激活后，原生币再次转入可能直接入库。', 'Further native payments may forward immediately.')
-        : tr('用水龙头模拟付款，到账后刷新查看。', 'Simulate a payment with the faucet, then refresh.')
+        : tr('水龙头代付测试币，无需钱包签名。', 'The faucet pays. No wallet signature needed.')
 }
 
 export function renderRecords(info, offset) {
