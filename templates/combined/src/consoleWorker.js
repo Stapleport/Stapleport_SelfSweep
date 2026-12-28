@@ -8,6 +8,7 @@ import { resolveChain, tokenDecimals, isV3OnlyToken } from './sweep.js';
 import { rpc } from './lib/rpc.js';
 import { callView } from './lib/tx.js';
 import { DEFAULTS, planCommand, planMessage, scopeKey } from './sweepProtocol.js';
+import { createBackup, downloadBackup, hasBackup, loadWallet } from './executorWallet.js';
 import { deviceKey, registered, register } from './registeredChannels.js';
 
 // Only these settings are forwarded to the scheduler. Policy fields come from signed commands.
@@ -61,7 +62,8 @@ async function inspect(env, state, requestedChain) {
     registered(env.scheduleStorage, policy),
   ]);
   const counts = Object.fromEntries(Object.entries(entries).map(([scope, paths]) => [scope, paths.length]));
-  return Response.json({ version, policy, mode, executor, keyState, networks, last, counts });
+  return Response.json({ version, policy, mode, executor, keyState, networks, last, counts,
+    walletSource: env.source, hasBackup: await hasBackup(env) });
 }
 
 // Validate the assets at enrollment. Funds, permissions and transaction simulation
@@ -99,6 +101,9 @@ export class MerchantSigner extends DurableObject {
       ...defaults, ADMIN_ADDRESS: walletAddress(env.ADMIN_ADDRESS), SWEEP_PRIVATE_KEY: env.SWEEP_PRIVATE_KEY,
       scheduleStorage: ctx.storage, dispatch: createMerchantDispatch({ storage: ctx.storage }),
     };
+    ctx.blockConcurrencyWhile(async () => {
+      this.runtime.source = await loadWallet(this.runtime, key);
+    });
   }
 
   async current() {
@@ -107,6 +112,9 @@ export class MerchantSigner extends DurableObject {
     return this.ctx.storage.transaction(async store => {
       const saved = await store.get(key);
       const state = saved ?? { policy: null, executor: null, mode: 'paused' };
+      // A blank or mistyped address must not mark a fresh installation as
+      // configured before the owner corrects it and redeploys.
+      if (!saved && !manager && env.source === 'missing') return state;
       const upgrade = state.schema !== 2;
       if (upgrade) {
         // Preserve the v1 scope and mode. An upgrade never grants device access.
@@ -155,10 +163,12 @@ export class MerchantSigner extends DurableObject {
       return Response.json({ nonce: this.challenge.nonce });
     }
     if (request.method !== 'POST') return fail('request');
-    let data;
+    let data, backupKey;
     try {
       const body = await request.json();
       data = planCommand(body.data);
+      if (data.action === 'createBackup') backupKey = body.backupKey;
+      if (typeof body.signature !== 'string' || !/^0x[0-9a-f]{128}([0-9a-f]{2})?$/i.test(body.signature)) return fail('denied', 403);
       if (data.nonce !== this.challenge?.nonce || this.challenge.until <= Date.now()) return fail('expired', 409);
       const verified = await verifyMessage({ address: this.runtime.ADMIN_ADDRESS,
         message: planMessage(origin, data), signature: body.signature });
@@ -174,6 +184,13 @@ export class MerchantSigner extends DurableObject {
     try {
       const state = await this.current();
       if (data.version !== state.version) return fail('changed', 409);
+      if (data.action === 'createBackup' || data.action === 'downloadBackup') {
+        if (!same(signer(this.runtime).executor, data.executor)) return fail('wallet', 409);
+        const backup = data.action === 'createBackup'
+          ? await createBackup(this.runtime, data, backupKey)
+          : await downloadBackup(this.runtime, data.executor);
+        return backup ? Response.json({ backup }) : fail('backup', 409);
+      }
       if (data.action === 'pause') {
         state.mode = 'paused';
       } else {

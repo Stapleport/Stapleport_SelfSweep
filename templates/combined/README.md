@@ -8,22 +8,34 @@ One Worker handles reads and scheduled sweeps. Routes are separated in code but 
 
 ## 配置与启用
 
-1. 选择自己的 Cloudflare 账号，使用新的 Worker 名称。把能签名的普通钱包公开地址填入 `ADMIN_ADDRESS`。请注意该地址可能出现在生成的仓库中。
-2. 在 Cloudflare 的 Secret 中填入 `SWEEP_PRIVATE_KEY`，使用含 0x 前缀的独立执行钱包私钥。也可部署后在设置的「变量和机密」添加。不要使用管理钱包或国库私钥。请勿向 Collect、代码仓库、普通变量或日志提交私钥。
-3. 在 [Collect 归集控制台](https://collect.stapleport.com/#/selfhosted/console) 填入 Worker HTTPS 地址，使用管理钱包签名查看执行地址。核对链及地址后给执行钱包转入少量原生币支付 Gas，并检查国库的归集授权。
+1. **只填管理钱包公开地址。** 在自己的 Cloudflare 账号下使用新的 Worker 名称。一键部署只需配置 `ADMIN_ADDRESS`。打开自己能签名的普通钱包（EOA），点「复制地址」，粘贴完整的公开地址（`0x` 后接 40 位十六进制数）。该地址可能出现在生成的仓库中。**切勿填写私钥或助记词。** Worker 用该地址验证每项管理操作的单独签名，不建立登录会话。
+2. **查看执行地址。** 部署脚本自动访问 `/api/health` 唤醒签名服务。新实例首次初始化时，Worker 随机生成独立执行钱包，将私钥保存在你自己 Cloudflare 账号下的签名 Durable Object 私有存储中，用于定时归集。若唤醒延迟，首次连接或定时任务会完成初始化。重新部署同一实例会沿用原钱包。在 [Collect 归集控制台](https://collect.stapleport.com/#/selfhosted/console) 填入 Worker 的 HTTPS 地址，用管理钱包签名查看已生成的执行地址。
+3. **先备份，再充 Gas。** 首次导出时，设置独立的备份密码并用管理钱包签名创建加密的 V3 Keystore 备份。浏览器在本地用密码派生备份加密密钥，只将派生密钥发给你的 Worker 用于生成备份。备份密码仅保护文件，请限制 Cloudflare 存储和部署权限。密码不会发送给 Worker，丢失后无法找回。下载备份文件，与密码分开保管。离线恢复时，用支持 V3 Keystore 的钱包导入文件并输入原密码。Worker 保留原始加密文件，管理员可再次签名下载同一份文件。备份完成后，核对链和执行地址，给执行钱包转入少量原生币支付 Gas，并检查国库的归集授权。
 4. 新实例默认暂停。确认国库（默认管理地址或收款单国库）、链与币种后签名开启，零余额也可开启。执行前仍检查门槛、Gas、归集授权与交易模拟。高级设置可调整门槛、频率和费用限制，添加手工通道或选择仅演练。
    - 一个实例可设 12 组链和币种。默认每 5 分钟轮查一组有通道的配置，按余额最高的至多 10 个通道合计判断门槛（默认 0.01 个所选币种）。每轮最多发一笔，每链默认每天最多 24 笔。
    - 默认授权当前浏览器为自托管收款页的匹配新单登记通道哈希。演示前缀、插件订单和外部系统订单需手工添加。每组最多自动登记 200 个，另可手填 200 个。暂停会停止登记和扫描。关闭自动登记后，既有通道仍在对应范围内参与归集。
 5. 首次保存固定国库。更新同一 Worker 会保留状态。迁移前请先签名暂停旧实例并核对在途交易。关闭网页或清空地址不会停机。
 
+### 高级选项 · 自备执行钱包
+
+如需改用自备执行钱包，**切换前先备份原钱包**。部署后在 Cloudflare 的「设置 → 变量和机密」中手动添加 `SWEEP_PRIVATE_KEY`，类型选 Secret。Worker 优先使用此 Secret。值为执行钱包私钥（`0x` 后接 64 位十六进制数）。控制台不能导出手动配置的私钥或其备份。请自行备份，仅留少量 Gas。严禁使用管理钱包或国库私钥。请勿向 Collect、代码仓库、普通变量或日志提交私钥。
+
 ## Setup
 
-1. Use a fresh Worker name in your Cloudflare account. Set `ADMIN_ADDRESS` to the public address of an EOA you can sign with. This address may appear in the generated repository.
-2. Set `SWEEP_PRIVATE_KEY` only as a Cloudflare Secret, during setup or later under Settings → Variables and Secrets. Use a separate executor key including 0x. Never use a manager or treasury key. Keep keys out of Collect, source files, plain variables and logs.
-3. Enter the Worker HTTPS URL in the [Collect sweep console](https://collect.stapleport.com/#/selfhosted/console). Sign with the manager to inspect the executor. Verify the address and network before funding gas. Check the treasury’s collection permissions.
+1. **Enter only the manager’s public address.** Choose a fresh Worker name in your Cloudflare account. One-click deployment requires only `ADMIN_ADDRESS`. Open a wallet you can sign with (EOA), select **Copy address** and paste the full public address (`0x` plus 40 hex digits). It may appear in the generated repository. **Never enter a private key or seed phrase.** The Worker uses this address to verify a separate signature for each admin action. It creates no login session.
+2. **View the executor address.** The deployment script calls `/api/health` to wake the signing service. On first initialization, the Worker randomly generates a dedicated executor wallet and keeps its private key in the signing Durable Object’s private storage in your Cloudflare account for scheduled sweeps. If activation is delayed, the first connection or scheduled run completes initialization. Redeploying the same instance retains the wallet. Enter the Worker’s HTTPS URL in the [Collect sweep console](https://collect.stapleport.com/#/selfhosted/console). Sign with the manager wallet to view the existing executor address.
+3. **Back up before funding gas.** On first export, choose a separate backup password and sign with the manager wallet to create an encrypted V3 Keystore backup. Your browser derives the backup encryption key locally and sends that key to your Worker to encrypt the file. The password protects only the file. Restrict Cloudflare storage and deployment access. The password never reaches the Worker and cannot be recovered. Download the backup file and store it separately from the password. To recover offline, import the file into a wallet that supports V3 Keystore and enter the original password. The Worker keeps the original encrypted file. The manager can sign again to download the same file. After backing up, verify the network and executor address, transfer a small amount of native coin to the executor for gas and check the treasury’s collection permissions.
 4. New instances start paused. Review the treasury (manager or payment request by default), networks and assets. Sign to enable sweeps even with zero funds. Each transaction still requires sufficient funds and gas, permission and successful simulation. Advanced settings include thresholds, frequency, fees, manual channels and optional dry runs.
    - Set up to 12 network and asset pairs. By default, the executor checks one populated pair every five minutes in rotation. The threshold defaults to 0.01 units of the selected asset across up to 10 channels with the highest balances.
    - By default one authorized browser registers channel hashes for matching orders on Collect’s self-hosted payment pages. Add demo, plugin and external orders manually. Each pair supports 200 registered and 200 manual channels. Pausing stops registration and scanning. Turning off new registrations keeps existing channels in scope.
 5. The first rule pins the treasury. Redeploying the same Worker retains state. Pause the old instance and check pending transactions before switching. Closing Collect or clearing a URL leaves scheduled work running.
+
+### Advanced option · Bring your own executor wallet
+
+**Back up the original wallet before switching** to a dedicated executor wallet of your own. After deployment, manually add `SWEEP_PRIVATE_KEY` as a Secret under Cloudflare Settings → Variables and Secrets. The Worker gives this Secret priority over the generated wallet. Enter the executor private key (`0x` plus 64 hex digits). The console cannot export a manually supplied key or a backup of it. Keep your own backup and only a small gas balance. Never use a manager or treasury key. Keep private keys out of Collect, repositories, plain variables and logs.
+
+## 接口与默认限制 · API and default limits
+
+管理钱包逐次签名授权 `/api/v2/sweep-admin`。浏览器的独立密钥只能通过 `/api/v2/sweep-channel` 追加匹配的通道。`/api/health` 只公开服务能力及运行标志。管理操作需要支持归集控制台的 Collect 前端。默认每轮最多发一笔，每链每天最多 24 笔，Gas 价格上限为 50 gwei，单笔网络费上限为 0.01 个原生币。
 
 Manager signatures authorize `/api/v2/sweep-admin`. A separate browser key can only append a matching channel via `/api/v2/sweep-channel`. Public health at `/api/health` returns capabilities and operating flags only. Management requires a Collect frontend version that supports the sweep console. The default limits allow one transaction per run and up to 24 per day on a chain, with a gas price ceiling of 50 gwei and a network fee ceiling of 0.01 native coin per transaction.

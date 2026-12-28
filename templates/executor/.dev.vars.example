@@ -1,1 +1,2 @@
-SWEEP_PRIVATE_KEY=
+# 只需填写 ADMIN_ADDRESS。Worker 首次初始化时自动生成并保存执行钱包。
+# Set only ADMIN_ADDRESS. The Worker generates and stores the executor wallet on first initialization.

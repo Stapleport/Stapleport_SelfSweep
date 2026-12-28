@@ -8,11 +8,12 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "deploy": "wrangler deploy"
+    "deploy": "node deploy.mjs"
   },
   "dependencies": {
     "@stapleport/collect-kit": "file:./src/portable/collect-kit",
     "@stapleport/worker-kit": "file:./src/portable/worker-kit",
+    "ox": "0.16.9",
     "viem": "2.58.15"
   },
   "devDependencies": {
@@ -24,10 +25,7 @@
   "cloudflare": {
     "bindings": {
       "ADMIN_ADDRESS": {
-        "description": "管理钱包公开地址（EOA）。Public address of your manager wallet (EOA)."
-      },
-      "SWEEP_PRIVATE_KEY": {
-        "description": "独立执行钱包私钥（含 0x），切勿使用国库或管理钱包。Separate executor key including 0x. Never use the treasury or manager key."
+        "description": "在你能签名的钱包点「复制地址」（0x 加 40 位），用于验证每次管理操作。切勿填私钥或助记词。新部署自动生成随机执行钱包。用管理钱包签名查看地址、下载加密备份。Copy your signing wallet’s public address (EOA, 0x + 40 hex digits) to verify each admin action. Never paste a key or seed phrase. New deployments automatically generate a random executor wallet. Sign to view its address and download the encrypted backup."
       }
     }
   }

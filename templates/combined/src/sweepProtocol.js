@@ -36,7 +36,11 @@ export function cleanPlan(input) {
   return { treasury, scopes: ranges, intervalMinutes, dailyLimit, maxGasGwei, maxFee, device };
 }
 
+export const BACKUP_ROUNDS = 600000;
+export const hex32 = value => typeof value === 'string' && /^0x[0-9a-f]{64}$/.test(value);
 const actions = {
+  createBackup: 'Encrypt and export the existing executor wallet for the first time / 首次加密导出已有执行钱包',
+  downloadBackup: 'Download the existing encrypted executor backup / 下载已有的执行钱包加密备份',
   status: 'Read settings, permissions and gas / 查看设置、授权和 Gas',
   pause: 'Pause automatic sweeps / 暂停自动归集',
   rehearse: 'Save and simulate only / 保存并仅演练',
@@ -48,6 +52,15 @@ export function planCommand(input) {
   if (!uuid(nonce) || typeof action !== 'string' || !Object.hasOwn(actions, action)) throw Error('request');
   if (action === 'status' && network(chainId)) return { action, nonce, chainId };
   if (action === 'status' || !uuid(version)) throw Error('request');
+  if (action === 'createBackup') {
+    const { salt, keyHash } = input;
+    if (!wallet(executor) || !hex32(salt) || !hex32(keyHash)) throw Error('request');
+    return { action, nonce, version, executor, salt, keyHash };
+  }
+  if (action === 'downloadBackup') {
+    if (!wallet(executor)) throw Error('wallet');
+    return { action, nonce, version, executor };
+  }
   if (action === 'pause') return { action, nonce, version };
   const policy = cleanPlan(input.policy);
   if (!wallet(executor) || executor.toLowerCase() === policy.treasury.toLowerCase()) throw Error('wallet');
