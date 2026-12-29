@@ -107,7 +107,7 @@ function LimitsSummary({ plan }) {
 function Results({ report, otherDevice }) {
   const { policy } = report;
   return (
-    <div className="stack">
+    <div className="cmp-sweep-results stack">
       <div className="small mut">
         <strong>{tText('已保存的归集范围', 'Saved sweep scopes')} · {policy.scopes.length}</strong>
         <div>{tText('国库', 'Treasury')} <AddressWithCopy value={policy.treasury} full /></div>
@@ -133,7 +133,7 @@ function Results({ report, otherDevice }) {
             {last ? (
               <>
                 <div>{tText('最近运行', 'Last run')} · {new Date(last.at).toLocaleString()}</div>
-              <div>{runLabel(last.status)}</div>
+                <div>{runLabel(last.status)}</div>
                 {last.tx && <AddressWithCopy key={last.tx} value={last.tx} full />}
               </>
             ) : <span className="mut">{tText('暂无运行记录', 'No runs yet')}</span>}
@@ -206,7 +206,7 @@ async function preparePlan(form, report, base, address) {
   }
 }
 
-export default function SweepConsoleV2({ address, base, draft, Registration, publicReport }) {
+export default function SweepConsoleV2({ address, base, draft, Registration, publicReport, walletControls }) {
   useLanguage();
   const defaultChainId = useDefaultChainId();
   const { signMessageAsync } = useSignMessage() ?? {};
@@ -300,16 +300,20 @@ export default function SweepConsoleV2({ address, base, draft, Registration, pub
     <div className="cmp-sweep stack">
       {!report && !publicReport && <PublicExecutor base={base} />}
       <div className="row wrap spread">
+        {walletControls}
         {!standalone && address && <div className="small">
           <span className="mut">{tText('当前钱包', 'Connected wallet')} </span>
           <span className="mono">{address}</span>
           <div className="mut mono">{base}</div>
         </div>}
-        {publicReport ? <button type="button" className="btn" disabled={busy || !!review} onClick={() => run('refresh')}>
-          {pending === 'refresh' ? tText('查询中…', 'Checking…') : tText('刷新执行器状态', 'Refresh executor status')}
-        </button> : address && <button type="button" className="btn" disabled={busy || !!review} onClick={() => run('status')}>
-          {report ? tText('签名重新读取旧版私密配置', 'Sign to reload private legacy settings') : tText('签名打开旧版管理', 'Sign to open legacy management')}
-        </button>}
+        <div className="row wrap cmp-sweep-refresh">
+          {publicReport && report && <span className="small mut">{tText('公开状态最多缓存 15 秒。', 'Public status is cached for up to 15 seconds.')}</span>}
+          {publicReport ? <button type="button" className="btn" disabled={busy || !!review} onClick={() => run('refresh')}>
+            {pending === 'refresh' ? tText('查询中…', 'Checking…') : tText('刷新执行器状态', 'Refresh executor status')}
+          </button> : address && <button type="button" className="btn" disabled={busy || !!review} onClick={() => run('status')}>
+            {report ? tText('签名重新读取旧版私密配置', 'Sign to reload private legacy settings') : tText('签名打开旧版管理', 'Sign to open legacy management')}
+          </button>}
+        </div>
       </div>
       {!publicReport && <p className="small mut">{tText(
         '旧版管理包含私密通道和登记信息。更新原 Worker 后可免签查看归集规则和运行结果。',
@@ -319,62 +323,68 @@ export default function SweepConsoleV2({ address, base, draft, Registration, pub
       {error && <p role="alert" className="small warn">{error} {report && tText('下方为上次结果，请重新核对后再保存。', 'Previous data shown. Check the latest settings before saving.')}</p>}
       {report && (
         <>
-          <Executor report={report} scopes={form.scopes} disabled={busy || !!review || !!error} run={address ? run : null}
-            testBalance={testBalance} onBalance={updateTestBalance} />
-          {publicReport && <p className="small mut">{tText('公开状态最多缓存 15 秒。', 'Public status is cached for up to 15 seconds.')}</p>}
-          <div className="row wrap spread">
-            <strong role="status">{!saved ? tText('尚未设置', 'No plan yet') : paused ? tText('已暂停', 'Paused')
-              : live ? tText('已开启自动归集', 'Automatic sweeps enabled') : tText('仅定时演练', 'Scheduled dry runs only')}</strong>
-            <div className="row wrap">
-              {address && report.restricted && <button className="btn" type="button" disabled={busy} onClick={() => run('status')}>
-                {tText('签名查看私密通道与登记信息', 'Sign to view private channel and registration details')}
-              </button>}
-              {!editing && editable && <button className="btn" type="button" disabled={busy} onClick={() => setEditing(true)}>{tText('调整归集设置', 'Edit sweep settings')}</button>}
-              {address && !paused && <button className="btn warn" type="button" disabled={busy || !!review} onClick={() => run('pause')}>{tText('暂停归集', 'Pause sweeps')}</button>}
+          <div className="cmp-sweep-columns stack">
+            <div className="cmp-sweep-wallet stack">
+              <Executor report={report} scopes={form.scopes} disabled={busy || !!review || !!error} run={address ? run : null}
+                testBalance={testBalance} onBalance={updateTestBalance} />
+            </div>
+            <div className="cmp-sweep-plan stack">
+              <div className="row wrap spread">
+                <strong role="status">{tText('自动归集', 'Automatic sweeps')} · {!saved ? tText('尚未设置', 'Not set up') : paused ? tText('已暂停', 'Paused')
+                  : live ? tText('已开启', 'Enabled') : tText('仅定时演练', 'Scheduled dry runs only')}</strong>
+                <div className="row wrap">
+                  {address && report.restricted && <button className="btn" type="button" disabled={busy} onClick={() => run('status')}>
+                    {tText('签名查看私密通道与登记信息', 'Sign to view private channel and registration details')}
+                  </button>}
+                  {!editing && editable && <button className="btn" type="button" disabled={busy} onClick={() => setEditing(true)}>{tText('调整归集设置', 'Edit sweep settings')}</button>}
+                  {address && !paused && <button className="btn warn" type="button" disabled={busy || !!review} onClick={() => run('pause')}>{tText('暂停归集', 'Pause sweeps')}</button>}
+                </div>
+              </div>
+              {saved && <p className="small mut">{paused
+                ? tText('暂停不会撤回已发交易，请继续核对回执。', 'Pausing does not cancel submitted transactions. Check pending receipts.')
+                : tText('每轮检查一个范围。关闭页面后服务仍运行，请以链上回执为准。', 'Each run checks one scope. Sweeps continue after you close this page. Verify on-chain receipts.')}</p>}
+              {report.storageUnavailable && <div role="alert" className="small warn">{tText(
+                '本浏览器未保存最新登记权限，请检查存储空间。',
+                'This browser could not save the latest registration access. Check your storage.'
+              )} <button className="btn" type="button" disabled={busy || !!review} onClick={() => {
+                if (rememberGrant(base, address, snapshot)) setSnapshot({ ...snapshot, storageUnavailable: false });
+              }}>{tText('重新保存到本机', 'Save on this device again')}</button></div>}
+              {saved && !editing && <Results report={report} otherDevice={otherDevice} />}
+              {editing && editable && (
+                <>
+                  <SweepScopeEditor form={form} report={report} draft={draft} otherDevice={otherDevice}
+                    onChange={next => { setForm(next); setPreparationError(''); }} disabled={busy || !!review}
+                    onRehearse={() => setReview('rehearse')} blocked={blocked} />
+                  {preparationError && <p role="alert" className="small warn">{preparationError}</p>}
+                  <p className="small mut">{issue || tText(
+                    '零余额也可开启。余额达到门槛、Gas 充足且授权有效后，执行钱包才会尝试发交易。',
+                    'You can enable sweeps with zero balance. The executor waits for the threshold, gas funds and permission before attempting a transaction.'
+                  )}</p>
+                  <div className="row wrap">
+                    <button type="button" className="btn primary" disabled={blocked} onClick={() => setReview('enable')}>
+                      {live ? tText('确认更改并继续归集', 'Review changes and continue') : tText('开启自动归集', 'Enable automatic sweeps')}
+                    </button>
+                    {saved && <button type="button" className="btn" disabled={busy || !!review} onClick={() => {
+                      setForm(newForm(saved, draft, address, chainId));
+                      setPreparationError('');
+                      setEditing(false);
+                    }}>{tText('取消编辑', 'Cancel editing')}</button>}
+                  </div>
+                  <ConfirmDialog open={!!review} danger={review === 'enable'} busy={busy}
+                    title={review === 'enable' ? tText('确认自动归集设置', 'Confirm automatic sweeps') : tText('确认仅演练', 'Confirm dry runs only')}
+                    body={<Review action={review} form={form} report={report} otherDevice={otherDevice} publicReport={publicReport} />}
+                    confirmText={tText('确认并签名', 'Confirm and sign')} onCancel={() => setReview('')} onConfirm={() => run(review)} />
+                </>
+              )}
             </div>
           </div>
-          {saved && <p className="small mut">{paused
-            ? tText('暂停不会撤回已发交易，请继续核对回执。', 'Pausing does not cancel submitted transactions. Check pending receipts.')
-            : tText('每轮检查一个范围。关闭页面后服务仍运行，请以链上回执为准。', 'Each run checks one scope. Sweeps continue after you close this page. Verify on-chain receipts.')}</p>}
-          {report.storageUnavailable && <div role="alert" className="small warn">{tText(
-            '本浏览器未保存最新登记权限，请检查存储空间。',
-            'This browser could not save the latest registration access. Check your storage.'
-          )} <button className="btn" type="button" disabled={busy || !!review} onClick={() => {
-            if (rememberGrant(base, address, snapshot)) setSnapshot({ ...snapshot, storageUnavailable: false });
-          }}>{tText('重新保存到本机', 'Save on this device again')}</button></div>}
-          {editing && editable && (
-            <>
-              <SweepScopeEditor form={form} report={report} draft={draft} otherDevice={otherDevice}
-                onChange={next => { setForm(next); setPreparationError(''); }} disabled={busy || !!review}
-                onRehearse={() => setReview('rehearse')} blocked={blocked} />
-              {preparationError && <p role="alert" className="small warn">{preparationError}</p>}
-              <p className="small mut">{issue || tText(
-                '零余额也可开启。余额达到门槛、Gas 充足且授权有效后，执行钱包才会尝试发交易。',
-                'You can enable sweeps with zero balance. The executor waits for the threshold, gas funds and permission before attempting a transaction.'
-              )}</p>
-              <div className="row wrap">
-                <button type="button" className="btn primary" disabled={blocked} onClick={() => setReview('enable')}>
-                  {live ? tText('确认更改并继续归集', 'Review changes and continue') : tText('开启自动归集', 'Enable automatic sweeps')}
-                </button>
-                {saved && <button type="button" className="btn" disabled={busy || !!review} onClick={() => {
-                  setForm(newForm(saved, draft, address, chainId));
-                  setPreparationError('');
-                  setEditing(false);
-                }}>{tText('取消编辑', 'Cancel editing')}</button>}
-              </div>
-              <ConfirmDialog open={!!review} danger={review === 'enable'} busy={busy}
-                title={review === 'enable' ? tText('确认自动归集设置', 'Confirm automatic sweeps') : tText('确认仅演练', 'Confirm dry runs only')}
-                body={<Review action={review} form={form} report={report} otherDevice={otherDevice} publicReport={publicReport} />}
-                confirmText={tText('确认并签名', 'Confirm and sign')} onCancel={() => setReview('')} onConfirm={() => run(review)} />
-            </>
-          )}
           {live && !editing && saved?.device && !otherDevice && !report.storageUnavailable && !error &&
             <>
               {Registration && <Registration key={report.version} report={report} disabled={busy} />}
               {saved.scopes.some(scope => scope.chainId === 78756 && scope.token === zeroAddress) &&
                 <SweepTrial key={report.version} report={report} base={base} disabled={busy} />}
             </>}
-          {saved && <Results report={report} otherDevice={otherDevice} />}
+          {saved && editing && <Results report={report} otherDevice={otherDevice} />}
         </>
       )}
     </div>

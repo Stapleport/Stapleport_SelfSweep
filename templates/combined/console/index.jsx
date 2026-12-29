@@ -28,22 +28,25 @@ function ConsolePage() {
   }
 
   return <>
-    <header className="row spread">
+    <header className="cmp-worker-top row spread">
       <strong>Stapleport Collect · SelfSweep</strong>
-      <button className="btn" onClick={switchLanguage}>{tText('English', '中文')}</button>
+      <button type="button" className="btn" onClick={switchLanguage}>{tText('English', '中文')}</button>
     </header>
-    <section className="panel stack">
-      <div>
-        <h1>{tText('归集控制台', 'Sweep console')}</h1>
-        <div className="mono small mut">{location.origin}</div>
-      </div>
-      <p className="small">{tText(
-        '请先核对这是你部署的 Worker。查看余额、归集规则和运行结果无需签名。查看私密通道与登记信息、导出备份或更改设置需管理钱包签名。请勿输入私钥或助记词。',
-        'Check that this is your Worker. View balances, sweep rules and results without signing. Private channel and registration details, backups and changes require a manager signature. Never enter a private key or seed phrase.'
-      )}</p>
-      <WorkerWallet overview={<SweepConsoleV2 base={location.origin} publicReport />}>{wallet =>
+    <section id="selfhosted-console" className="panel stack" aria-labelledby="cmp-worker-title">
+      <header>
+        <div className="cmp-worker-heading row wrap">
+          <h1 id="cmp-worker-title">{tText('归集控制台', 'Sweep console')}</h1>
+          <span className="mono small mut">{location.origin}</span>
+        </div>
+        <p className="small">{tText(
+          '请先核对这是你部署的 Worker。查看余额、归集规则和运行结果无需签名。查看私密通道与登记信息、导出备份或更改设置需管理钱包签名。请勿输入私钥或助记词。',
+          'Check that this is your Worker. View balances, sweep rules and results without signing. Private channel and registration details, backups and changes require a manager signature. Never enter a private key or seed phrase.'
+        )}</p>
+      </header>
+      <WorkerWallet>{(wallet, controls) =>
         <WalletContext.Provider value={wallet}>
-          <SweepConsoleV2 key={wallet.address} address={wallet.address} base={location.origin} Registration={Registration} publicReport />
+          <SweepConsoleV2 key={wallet?.address} address={wallet?.address} walletControls={controls}
+            base={location.origin} Registration={wallet ? Registration : undefined} publicReport />
         </WalletContext.Provider>
       }</WorkerWallet>
     </section>

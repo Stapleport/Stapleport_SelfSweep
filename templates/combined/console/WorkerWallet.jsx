@@ -49,7 +49,7 @@ function connectionError(error) {
   return tText('连接失败，请解锁钱包并重试。', 'Could not connect. Unlock your wallet and try again.');
 }
 
-export default function WorkerWallet({ children, overview }) {
+export default function WorkerWallet({ children }) {
   const wallets = useWallets();
   const active = useRef(null);
   const [session, setSession] = useState(null);
@@ -119,29 +119,23 @@ export default function WorkerWallet({ children, overview }) {
     }
   }
 
-  if (session) return (
-    <>
-      <div className="row wrap">
-        <span className="small mut">{tText('管理钱包', 'Manager wallet')}</span>
-        <span className="mono small">{session.address.slice(0, 22)}<wbr />{session.address.slice(22)}</span>
-        <button type="button" className="btn" onClick={() => session.disconnect()}>{tText('断开', 'Disconnect')}</button>
-      </div>
-      {children({ address: session.address, signMessageAsync: session.signMessageAsync })}
-    </>
-  );
-
-  return (
-    <div className="stack">
-      {overview}
-      <p className="small mut">{tText('请连接部署时设置的管理钱包。', 'Connect the manager wallet you set up during deployment.')}</p>
+  const controls = session ? (
+    <div className="cmp-worker-wallet row wrap">
+      <span className="small mut">{tText('管理钱包', 'Manager wallet')}</span>
+      <span className="mono small">{session.address.slice(0, 22)}<wbr />{session.address.slice(22)}</span>
+      <button type="button" className="btn" onClick={() => session.disconnect()}>{tText('断开', 'Disconnect')}</button>
+    </div>
+  ) : (
+    <div className="cmp-worker-wallet row wrap">
       {wallets.length ? (
-        <div className="row wrap">
+        <>
+          <span className="small mut">{tText('请连接部署时设置的管理钱包。', 'Connect the manager wallet you set up during deployment.')}</span>
           {wallets.map(({ name, provider }, index) => (
             <button key={index} type="button" className="btn primary" disabled={pending} onClick={() => connect(provider)}>
               {wallets.length === 1 ? tText('连接钱包', 'Connect wallet') : tText(`连接 ${name}`, `Connect ${name}`)}
             </button>
           ))}
-        </div>
+        </>
       ) : (
         <p className="small mut" role="status">{tText(
           '未检测到钱包。请用钱包内置浏览器打开本页，或启用浏览器钱包扩展后刷新。',
@@ -157,4 +151,5 @@ export default function WorkerWallet({ children, overview }) {
       {error && <p className="small warn" role="alert">{error}</p>}
     </div>
   );
+  return children(session ? { address: session.address, signMessageAsync: session.signMessageAsync } : null, controls);
 }

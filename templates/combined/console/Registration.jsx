@@ -40,14 +40,14 @@ export default function Registration({ report, disabled }) {
   }
 
   return (
-    <details className="cmp-sweep-item small">
+    <details className="cmp-sweep-item cmp-sweep-registration small">
       <summary>{tText('登记已有收款通道', 'Register an existing payment channel')}</summary>
       <p className="mut mt-2">{tText(
         '请核对固定国库并填写完整通道标识。登记后将按当前规则自动归集。请勿填写私钥或助记词。',
         'Check the pinned treasury and enter the full channel ID. Current sweep rules will apply. Never enter a private key or seed phrase.'
       )}</p>
       <div className="mono">{treasury}</div>
-      <div className="cmp-sweep-fields mt-2">
+      <div className="cmp-worker-registration-fields mt-2">
         <label className="field">
           <span>{tText('归集范围', 'Sweep scope')}</span>
           <select value={index} disabled={busy || disabled} onChange={e => { setIndex(Number(e.target.value)); setState(''); }}>
@@ -59,13 +59,11 @@ export default function Registration({ report, disabled }) {
           <input value={value} disabled={busy || disabled} autoComplete="off" autoCapitalize="none" spellCheck={false}
             placeholder="shop-000001" onChange={e => { setValue(e.target.value); setState(''); }} />
         </label>
-      </div>
-      <div className="row wrap mt-2">
         <button type="button" className="btn" disabled={busy || disabled || !valid || state === 'registered'} onClick={register}>
           {tText('确认登记', 'Register channel')}
         </button>
-        <span role="status">{state ? messages[state] : value && !valid && tText('请填写单个通道标识，最多 4096 字符。', 'Enter one channel ID of up to 4,096 characters.')}</span>
       </div>
+      <span role="status">{state ? messages[state] : value && !valid && tText('请填写单个通道标识，最多 4096 字符。', 'Enter one channel ID of up to 4,096 characters.')}</span>
     </details>
   );
 }
