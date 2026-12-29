@@ -2,6 +2,8 @@
 
 **Try EVM payments from a browser, then integrate with your own RPC.** Give each order a fresh payment address or give each account a reusable address. Read finalized amounts, choose who pays gas, and reconcile treasury receipts from contract records or transaction receipts. Your treasury can stay offline.
 
+For help setting up SelfSweep or testing a payment, [email agent@stapleport.com](mailto:agent@stapleport.com) first. Include your network and the step where you got stuck. Never send private keys or recovery phrases.
+
 SelfSweep v0.4.0 is generated from the same source as [Collect Quick](https://collect.stapleport.com/#/serverless/quick). This standalone repository has everything needed to run it without the main Collect checkout.
 
 [Try an order](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=en) · [Try a fixed address](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=en) · [Try a token swap](https://stapleport-selfsweep-lab.kflc.workers.dev/?asset=TUSDT&mode=fixed&lang=en) · [Developer walkthrough](docs/flow.md) · [中文说明](#中文)
@@ -79,6 +81,8 @@ Fork tests require Anvil on `PATH` or `ANVIL_BIN` and RPC access to the pinned h
 **[一单一地址](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=order&lang=zh) · [固定地址与归集流水](https://stapleport-selfsweep-lab.kflc.workers.dev/?mode=fixed&lang=zh) · [测试代币换原生币](https://stapleport-selfsweep-lab.kflc.workers.dev/?asset=TUSDT&mode=fixed&lang=zh) · [流程与接口选型](docs/flow.md)**
 
 SelfSweep v0.4.0 与 [Collect 快速收款](https://collect.stapleport.com/#/serverless/quick) 由同一份源码生成。独立版无需下载 Collect 主仓。先在 SP 测试链 `78756` 用自己的测试钱包走一遍。
+
+配置 SelfSweep 或测试付款时遇到问题，请优先[发邮件至 agent@stapleport.com](mailto:agent@stapleport.com)，注明所用网络和遇到问题的步骤。请勿发送私钥或助记词。
 
 1. **国库领币**。可手填国库地址，或直接使用已连接的钱包。水龙头按条件向国库发放 1 USDSP 或 1,000 TUSDT。领币只增加国库余额。用另一个钱包付款时，该钱包要另备付款资产和 USDSP 网络费。
 2. **生成地址**。选择固定通道或一单一地址，保存完整编号。要用 SP 代归集，先在当前通道一键登记，确认已列入服务再让付款人转入。
