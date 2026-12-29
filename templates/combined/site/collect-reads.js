@@ -68,6 +68,7 @@ function validResult(name, args, result) {
 
 function upstream(network, env) {
   const override = env?.['RPC_URL_' + network.chainId]
+  if (override === undefined && network.chainId === 42161) return { ...network, rpc: 'https://arbitrum-one-rpc.publicnode.com' }
   if (override === undefined) return network
   const url = new URL(override)
   if (typeof override !== 'string' || url.protocol !== 'https:' || url.username || url.password || url.hash) {
