@@ -5,7 +5,6 @@ import './worker.css';
 import WorkerWallet from './WorkerWallet.jsx';
 import SweepConsoleV2 from './SweepConsoleV2.jsx';
 import Registration from './Registration.jsx';
-import PublicExecutor from './PublicExecutor.jsx';
 
 function language() {
   try {
@@ -39,12 +38,12 @@ function ConsolePage() {
         <div className="mono small mut">{location.origin}</div>
       </div>
       <p className="small">{tText(
-        '请先核对这是你部署的 Worker。执行地址和余额公开可查。管理归集与导出备份需签名，不消耗 Gas。请勿输入私钥或助记词。',
-        'Check that this is your Worker. The executor address and balances are public. Managing sweeps and exporting a backup require gas-free manager signatures. Never enter a private key or seed phrase.'
+        '请先核对这是你部署的 Worker。查看余额、归集规则和运行结果无需签名。查看私密通道与登记信息、导出备份或更改设置需管理钱包签名。请勿输入私钥或助记词。',
+        'Check that this is your Worker. View balances, sweep rules and results without signing. Private channel and registration details, backups and changes require a manager signature. Never enter a private key or seed phrase.'
       )}</p>
-      <WorkerWallet overview={<PublicExecutor base={location.origin} />}>{wallet =>
+      <WorkerWallet overview={<SweepConsoleV2 base={location.origin} publicReport />}>{wallet =>
         <WalletContext.Provider value={wallet}>
-          <SweepConsoleV2 key={wallet.address} address={wallet.address} base={location.origin} Registration={Registration} publicStatus />
+          <SweepConsoleV2 key={wallet.address} address={wallet.address} base={location.origin} Registration={Registration} publicReport />
         </WalletContext.Provider>
       }</WorkerWallet>
     </section>

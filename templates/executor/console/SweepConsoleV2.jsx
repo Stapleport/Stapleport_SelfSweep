@@ -1,11 +1,12 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { standalone, TreasuryAction, useDefaultChainId, useLanguage, useSignMessage } from './consoleEnvironment.jsx';
 import { zeroAddress } from 'viem';
 import { tText } from './consoleEnvironment.jsx';
 import { AddressWithCopy } from './consoleEnvironment.jsx';
 import { ConfirmDialog } from './consoleEnvironment.jsx';
 import { consoleNetworks } from '../src/consoleProtocol.js';
-import { deviceFor, requestV2 } from './consoleV2Client.js';
+import { deviceFor, readPublicReport, requestV2 } from './consoleV2Client.js';
+import { registrationSnapshot, rememberGrant } from './browserRegistration.js';
 import { cleanPlan, scopeKey } from '../src/sweepProtocol.js';
 import ExecutorBackup from './ExecutorBackup.jsx';
 import PublicExecutor, { ExecutorBalances } from './PublicExecutor.jsx';
@@ -48,14 +49,14 @@ function runLabel(status) {
 function Executor({ report, disabled, run, scopes, testBalance, onBalance }) {
   if (report.walletSource === 'locked') return (
     <p role="alert" className="small warn">{tText(
-      '管理地址已变更。原执行钱包已锁定，请在 Cloudflare 恢复创建钱包时的 ADMIN_ADDRESS，重新部署后签名刷新。',
-      'The manager changed. To unlock the executor, restore the original ADMIN_ADDRESS in Cloudflare, redeploy and sign to refresh.'
+      '管理地址已变更。原执行钱包已锁定，请在 Cloudflare 恢复创建钱包时的 ADMIN_ADDRESS，重新部署后刷新。',
+      'The manager changed. To unlock the executor, restore the original ADMIN_ADDRESS in Cloudflare, redeploy and refresh.'
     )}</p>
   );
   const { executor, keyState } = report;
   const outdated = !report.policy && report.networks[0]?.chainId !== scopes[0].chainId;
   const trialOnly = scopes.every(scope => scope.chainId === 78756) && report.networks.every(row => row.chainId === 78756);
-  const backup = <ExecutorBackup report={report} disabled={disabled} run={run} />;
+  const backup = run && <ExecutorBackup report={report} disabled={disabled} run={run} />;
   const guidance = {
     missing: tText('请先设置独立执行钱包。', 'Set up a separate executor wallet.'),
     invalid: tText('执行钱包配置无效。', 'Invalid executor setup.'),
@@ -69,19 +70,19 @@ function Executor({ report, disabled, run, scopes, testBalance, onBalance }) {
         <>
           <p className="warn">{guidance[keyState]}</p>
           <p>{tText(
-            '在 Cloudflare 合并版或执行端 Worker 的「设置 → 变量和机密」中添加 SWEEP_PRIVATE_KEY 机密，重新部署后签名刷新。',
-            'In Cloudflare, open Settings → Variables and Secrets on the combined or executor Worker. Add the SWEEP_PRIVATE_KEY secret, redeploy, then sign to refresh.'
+            '在 Cloudflare 合并版或执行端 Worker 的「设置 → 变量和机密」中添加 SWEEP_PRIVATE_KEY 机密，重新部署后刷新。',
+            'In Cloudflare, open Settings → Variables and Secrets on the combined or executor Worker. Add the SWEEP_PRIVATE_KEY secret, redeploy, then refresh.'
           )}</p>
           <p className="mut">{tText('勿使用管理钱包或国库私钥。请勿在本页或查询端输入私钥。', 'Keep manager and treasury keys separate. Never enter a key here or on the read-only Worker.')}</p>
         </>
       ) : (
         <>
           {outdated && <p className="mut mt-2">{tText(
-            '首个归集范围的链已更换，请签名刷新该链的 Gas 余额。',
-            'The first network changed. Sign to refresh its gas balance.'
+            '首个归集范围的链已更换，请刷新该链的 Gas 余额。',
+            'The first network changed. Refresh its gas balance.'
           )}</p>}
           <ExecutorBalances report={report} disabled={disabled} testBalance={testBalance} onBalance={onBalance} />
-          {trialOnly && report.walletSource === 'generated' ? (
+          {backup && trialOnly && report.walletSource === 'generated' ? (
             <details className="mt-2">
               <summary>{tText('执行钱包备份（测试可跳过）', 'Executor backup (optional for testing)')}</summary>
               {backup}
@@ -110,8 +111,9 @@ function Results({ report, otherDevice }) {
       <div className="small mut">
         <strong>{tText('已保存的归集范围', 'Saved sweep scopes')} · {policy.scopes.length}</strong>
         <div>{tText('国库', 'Treasury')} <AddressWithCopy value={policy.treasury} full /></div>
-        <div>{!policy.device ? tText('已关闭新单自动登记', 'Automatic registration off')
+        <div>{!policy.device && !report.deviceHash ? tText('已关闭新单自动登记', 'Automatic registration off')
           : report.mode === 'paused' ? tText('新单自动登记已暂停', 'Automatic registration paused')
+            : !policy.device ? tText('已开启新单自动登记', 'Automatic registration on')
             : report.storageUnavailable ? tText('本次未保存登记权限', 'Registration access was not saved')
             : otherDevice ? tText('已授权其他网站或浏览器登记新单', 'Another site or browser is authorized to register orders')
               : tText('本网站的当前浏览器可登记匹配的新单', 'This browser can register matching orders on this site')}</div>
@@ -125,9 +127,9 @@ function Results({ report, otherDevice }) {
           <div key={key} className="cmp-sweep-item small">
             <strong>{networkName(scope.chainId)} · {assetName(scope)}</strong>
             <div className="mut">
-              {tText('门槛', 'Threshold')} {scope.threshold} · {tText('自动登记', 'Registered')} {count} · {tText('手工通道', 'Manual')} {manualIds(scope.orders).length}
+              {tText('门槛', 'Threshold')} {scope.threshold} · {tText('自动登记', 'Registered')} {count} · {tText('手工通道', 'Manual')} {report.manualCounts?.[key] ?? manualIds(scope.orders).length}
             </div>
-            {!count && !scope.orders && <div>{tText('等待登记第一个通道', 'Waiting for the first channel')}</div>}
+            {!count && !report.manualCounts?.[key] && !scope.orders && <div>{tText('等待登记第一个通道', 'Waiting for the first channel')}</div>}
             {last ? (
               <>
                 <div>{tText('最近运行', 'Last run')} · {new Date(last.at).toLocaleString()}</div>
@@ -137,7 +139,7 @@ function Results({ report, otherDevice }) {
             ) : <span className="mut">{tText('暂无运行记录', 'No runs yet')}</span>}
             {(scope.token !== zeroAddress || scope.orders) && (
               <details className="small mt-2">
-                <summary>{tText('查看币种与手工通道', 'View asset and manual channels')}</summary>
+                <summary>{scope.orders ? tText('查看币种与手工通道', 'View asset and manual channels') : tText('查看代币地址', 'View token address')}</summary>
                 {scope.token !== zeroAddress && <AddressWithCopy value={scope.token} full />}
                 <div className="mono">{scope.orders}</div>
               </details>
@@ -149,7 +151,7 @@ function Results({ report, otherDevice }) {
   );
 }
 
-function Review({ action, form, report, otherDevice }) {
+function Review({ action, form, report, otherDevice, publicReport }) {
   const removed = report.policy?.scopes.filter(scope => !form.scopes.some(next => scopeKey(next) === scopeKey(scope)));
   return (
     <span className="cmp-sweep-review stack small" tabIndex={0}>
@@ -171,6 +173,10 @@ function Review({ action, form, report, otherDevice }) {
       {report.policy?.device && (!form.automatic || form.replaceDevice) && (
         <span>{tText('同一范围内已登记的通道仍会被扫描。', 'Previously registered channels in retained scopes will still be checked.')}</span>
       )}
+      {publicReport && <span>{tText(
+        '保存后，任何人都可查看国库、归集规则、通道数量和交易回执。手工通道编号和登记公钥仍需签名查看。',
+        'After saving, anyone can view the treasury, sweep rules, channel counts and transaction receipts. Manual channel IDs and the registration public key still require a signature.'
+      )}</span>}
       <LimitsSummary plan={form} />
       {removed?.map(scope => (
         <span key={scopeKey(scope)} className="warn">{tText('停止扫描', 'Stop checking')} · {networkName(scope.chainId)} · {assetName(scope)}</span>
@@ -200,44 +206,55 @@ async function preparePlan(form, report, base, address) {
   }
 }
 
-export default function SweepConsoleV2({ address, base, draft, Registration, publicStatus }) {
+export default function SweepConsoleV2({ address, base, draft, Registration, publicReport }) {
   useLanguage();
   const defaultChainId = useDefaultChainId();
-  const { signMessageAsync } = useSignMessage();
+  const { signMessageAsync } = useSignMessage() ?? {};
   const request = useRef(null);
-  const [signedReport, setSignedReport] = useState(null);
+  const [snapshot, setSnapshot] = useState(null);
   const [testRead, setTestRead] = useState(null);
-  const networks = signedReport?.networks;
+  const networks = snapshot?.networks;
   const updateTestBalance = useCallback(wei => setTestRead({ networks, wei }), [networks]);
   const testBalance = testRead && testRead.networks === networks ? testRead.wei : null;
-  const report = testBalance == null ? signedReport : {
-    ...signedReport,
-    networks: signedReport.networks.map(row => row.chainId === 78756 ? { ...row, gasWei: testBalance } : row),
+  const report = testBalance == null ? snapshot : {
+    ...snapshot,
+    networks: networks.map(row => row.chainId === 78756 ? { ...row, gasWei: testBalance } : row),
   };
   const [otherDevice, setOtherDevice] = useState(false);
   const [form, setForm] = useState(null);
   const [editing, setEditing] = useState(false);
   const [review, setReview] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState('');
+  const busy = !!pending;
   const [error, setError] = useState('');
   const [preparationError, setPreparationError] = useState('');
-  useLayoutEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, []);
   const saved = report?.policy;
   const live = report?.mode === 'live';
   const paused = report?.mode === 'paused';
   const ready = report?.keyState === 'ready' && report?.executor;
   const chainId = draft?.chainId ?? (Object.hasOwn(consoleNetworks, defaultChainId) ? defaultChainId : 78756);
-  const issue = form && planIssue(form, report.executor, report.counts);
-  const blocked = busy || !!review || !ready || !!issue || !!error;
+  const editable = address && ready && !report.restricted;
+  const issue = editable && form && planIssue(form, report.executor, report.counts);
+  const blocked = busy || !!review || !editable || !!issue || !!error;
+
+  useEffect(() => {
+    if (publicReport) run('refresh');
+  }, [publicReport]);
 
   async function run(action, password) {
+    const reading = action === 'refresh';
     const changing = action === 'enable' || action === 'rehearse';
-    if (request.current || (changing && (review !== action || !ready || issue || error))) return;
+    if (request.current || (reading ? !publicReport : !address) ||
+      (changing && (review !== action || !editable || issue || error))) return;
     const controller = new AbortController();
     const { signal } = controller;
     request.current = controller;
     setReview('');
-    setBusy(true);
+    setPending(action);
     setError('');
     setPreparationError('');
     let requested = false;
@@ -245,74 +262,87 @@ export default function SweepConsoleV2({ address, base, draft, Registration, pub
       const policy = changing ? await preparePlan(form, report, base, address) : undefined;
       if (signal.aborted) return;
       requested = true;
-      const result = await requestV2({
+      const selectedChain = form?.scopes[0].chainId ?? chainId;
+      const result = reading ? await readPublicReport({ base, address, signal, chainId: selectedChain, previous: snapshot }) : await requestV2({
         base, address, signMessageAsync, action, signal, password, version: report?.version, executor: report?.executor,
-        chainId: form?.scopes[0].chainId ?? chainId, policy,
+        chainId: selectedChain, policy,
       });
       if (signal.aborted) return;
       if (action === 'createBackup' || action === 'downloadBackup') {
-        setSignedReport({ ...signedReport, hasBackup: true, backup: result.backup });
+        setSnapshot({ ...snapshot, hasBackup: true, backup: result.backup });
         return;
       }
       const remote = result.policy?.device;
-      const local = remote && await deviceFor(base, address, false).catch(() => '');
+      const local = remote && address && await deviceFor(base, address, false);
       if (signal.aborted) return;
       setOtherDevice(!!remote && remote !== local);
-      if (action !== 'status' || result.version !== report?.version) {
-        setForm(newForm(result.policy, draft, address, chainId));
-        setEditing(!result.policy || result.mode !== 'live' || (action === 'status' && !!draft));
+      if (reading && remote && local === remote && result.mode !== 'paused') {
+        const grant = JSON.parse(registrationSnapshot());
+        result.storageUnavailable = grant?.version !== result.version || grant.device !== remote || grant.stale;
       }
-      setSignedReport(result);
+      if (result.version !== report?.version || !!result.restricted !== !!report?.restricted) {
+        setForm(newForm(result.policy, draft, address ?? '', chainId));
+        setEditing(!!address && !result.restricted && (!result.policy || result.mode !== 'live' || ((reading || action === 'status') && !!draft)));
+      }
+      setSnapshot(result);
     } catch (failure) {
       if (!signal.aborted) {
-        if (requested) setError(failure.message || tText('无法确认结果，请签名刷新。', 'Result unknown. Sign to refresh.'));
+        if (requested) setError(failure.message || tText('无法确认结果，请刷新。', 'Result unknown. Refresh to check.'));
         else setPreparationError(failure.message);
       }
     } finally {
-      request.current = null;
-      if (!signal.aborted) setBusy(false);
+      if (request.current === controller) request.current = null;
+      if (!signal.aborted) setPending('');
     }
   }
 
   return (
     <div className="cmp-sweep stack">
-      {!report && publicStatus && <PublicExecutor base={base} />}
+      {!report && !publicReport && <PublicExecutor base={base} />}
       <div className="row wrap spread">
-        {!standalone && <div className="small">
-          <span className="mut">{tText('管理钱包', 'Manager wallet')} </span>
+        {!standalone && address && <div className="small">
+          <span className="mut">{tText('当前钱包', 'Connected wallet')} </span>
           <span className="mono">{address}</span>
           <div className="mut mono">{base}</div>
         </div>}
-        <button type="button" className={report ? 'btn' : 'btn primary'} disabled={busy || !!review} onClick={() => run('status')}>
-          {report ? tText('签名刷新', 'Sign to refresh') : publicStatus ? tText('签名管理归集与备份', 'Sign to manage sweeps and backups') : tText('签名查询执行钱包和余额', 'Sign to view executor and balances')}
-        </button>
+        {publicReport ? <button type="button" className="btn" disabled={busy || !!review} onClick={() => run('refresh')}>
+          {pending === 'refresh' ? tText('查询中…', 'Checking…') : tText('刷新执行器状态', 'Refresh executor status')}
+        </button> : address && <button type="button" className="btn" disabled={busy || !!review} onClick={() => run('status')}>
+          {report ? tText('签名重新读取旧版私密配置', 'Sign to reload private legacy settings') : tText('签名打开旧版管理', 'Sign to open legacy management')}
+        </button>}
       </div>
-      {!report && !publicStatus && <div className="cmp-sweep-item small">
-        <strong>{tText('SP 测试链水龙头', 'SP testnet faucet')} · 78756</strong>
-        <p className="mut">{tText('签名查询后，执行钱包在测试链上的余额为零时可领 1 USDSP 支付 Gas。', 'Sign to check the executor wallet. If its testnet balance is zero, you can claim 1 USDSP for gas.')}</p>
-      </div>}
-      {busy && <p className="small mut" role="status">{tText('请核对钱包消息，等待服务响应…', 'Review the wallet message and wait for a response…')}</p>}
-      {error && <p role="alert" className="small warn">{error} {report && tText('下方为上次结果，请签名刷新后再保存。', 'Previous data shown. Sign to refresh before saving.')}</p>}
+      {!publicReport && <p className="small mut">{tText(
+        '旧版管理包含私密通道和登记信息。更新原 Worker 后可免签查看归集规则和运行结果。',
+        'Legacy management includes private channel and registration details. Update the existing Worker to view sweep rules and results without signing.'
+      )}</p>}
+      {busy && pending !== 'refresh' && <p className="small mut" role="status">{tText('请核对钱包消息，等待服务响应…', 'Review the wallet message and wait for a response…')}</p>}
+      {error && <p role="alert" className="small warn">{error} {report && tText('下方为上次结果，请重新核对后再保存。', 'Previous data shown. Check the latest settings before saving.')}</p>}
       {report && (
         <>
-          <Executor report={report} scopes={form.scopes} disabled={busy || !!review || !!error} run={run}
+          <Executor report={report} scopes={form.scopes} disabled={busy || !!review || !!error} run={address ? run : null}
             testBalance={testBalance} onBalance={updateTestBalance} />
+          {publicReport && <p className="small mut">{tText('公开状态最多缓存 15 秒。', 'Public status is cached for up to 15 seconds.')}</p>}
           <div className="row wrap spread">
             <strong role="status">{!saved ? tText('尚未设置', 'No plan yet') : paused ? tText('已暂停', 'Paused')
               : live ? tText('已开启自动归集', 'Automatic sweeps enabled') : tText('仅定时演练', 'Scheduled dry runs only')}</strong>
             <div className="row wrap">
-              {!editing && ready && <button className="btn" type="button" disabled={busy} onClick={() => setEditing(true)}>{tText('调整归集设置', 'Edit sweep settings')}</button>}
-              {!paused && <button className="btn warn" type="button" disabled={busy || !!review} onClick={() => run('pause')}>{tText('暂停归集', 'Pause sweeps')}</button>}
+              {address && report.restricted && <button className="btn" type="button" disabled={busy} onClick={() => run('status')}>
+                {tText('签名查看私密通道与登记信息', 'Sign to view private channel and registration details')}
+              </button>}
+              {!editing && editable && <button className="btn" type="button" disabled={busy} onClick={() => setEditing(true)}>{tText('调整归集设置', 'Edit sweep settings')}</button>}
+              {address && !paused && <button className="btn warn" type="button" disabled={busy || !!review} onClick={() => run('pause')}>{tText('暂停归集', 'Pause sweeps')}</button>}
             </div>
           </div>
           {saved && <p className="small mut">{paused
             ? tText('暂停不会撤回已发交易，请继续核对回执。', 'Pausing does not cancel submitted transactions. Check pending receipts.')
             : tText('每轮检查一个范围。关闭页面后服务仍运行，请以链上回执为准。', 'Each run checks one scope. Sweeps continue after you close this page. Verify on-chain receipts.')}</p>}
-          {report.storageUnavailable && <p role="alert" className="small warn">{tText(
-            '服务端设置已生效。本浏览器未保存登记权限，请检查存储空间后签名刷新。',
-            'The service applied the settings. This browser could not save registration access. Check storage and sign to refresh.'
-          )}</p>}
-          {editing && ready && (
+          {report.storageUnavailable && <div role="alert" className="small warn">{tText(
+            '本浏览器未保存最新登记权限，请检查存储空间。',
+            'This browser could not save the latest registration access. Check your storage.'
+          )} <button className="btn" type="button" disabled={busy || !!review} onClick={() => {
+            if (rememberGrant(base, address, snapshot)) setSnapshot({ ...snapshot, storageUnavailable: false });
+          }}>{tText('重新保存到本机', 'Save on this device again')}</button></div>}
+          {editing && editable && (
             <>
               <SweepScopeEditor form={form} report={report} draft={draft} otherDevice={otherDevice}
                 onChange={next => { setForm(next); setPreparationError(''); }} disabled={busy || !!review}
@@ -334,7 +364,7 @@ export default function SweepConsoleV2({ address, base, draft, Registration, pub
               </div>
               <ConfirmDialog open={!!review} danger={review === 'enable'} busy={busy}
                 title={review === 'enable' ? tText('确认自动归集设置', 'Confirm automatic sweeps') : tText('确认仅演练', 'Confirm dry runs only')}
-                body={<Review action={review} form={form} report={report} otherDevice={otherDevice} />}
+                body={<Review action={review} form={form} report={report} otherDevice={otherDevice} publicReport={publicReport} />}
                 confirmText={tText('确认并签名', 'Confirm and sign')} onCancel={() => setReview('')} onConfirm={() => run(review)} />
             </>
           )}

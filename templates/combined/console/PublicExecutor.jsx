@@ -83,8 +83,8 @@ export default function PublicExecutor({ base }) {
           {busy ? tText('查询中…', 'Checking…') : tText('刷新余额与权限', 'Refresh balances and permissions')}
         </button>
       </div>
-      {failed && <p role="alert" className="warn">{tText('暂时无法读取公开状态，请稍后刷新。', 'Public status unavailable. Try refreshing later.')}</p>}
-      {report && !report.executor && <p className="warn">{tText('执行钱包尚未就绪，请用管理钱包签名检查配置。', 'Executor unavailable. Sign with the manager wallet to check the setup.')}</p>}
+      {failed && <p role="alert" className="warn">{tText('暂时无法读取公开状态，请稍后刷新。若原 Worker 不支持免签查询，请更新该实例的模板。', 'Public status is unavailable. Try refreshing later. If this Worker lacks public status, update its template in place.')}</p>}
+      {report && !report.executor && <p className="warn">{tText('执行钱包尚未就绪，请检查 Worker 配置。', 'Executor unavailable. Check the Worker settings.')}</p>}
       {report?.executor && <>
         <AddressWithCopy value={report.executor} full />
         <p className="mut">{report.mode === 'live' ? tText('已开启自动归集', 'Automatic sweeps enabled')

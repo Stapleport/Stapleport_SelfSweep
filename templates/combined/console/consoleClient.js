@@ -4,10 +4,11 @@ import { cleanPolicy, command, consoleMessage, consoleNetworks, uuid } from '../
 
 export function failure(code) {
   const messages = {
+    publicReport: tText('暂时无法读取执行器状态，请核对服务地址后刷新。', 'Executor status is unavailable. Check the service URL and refresh.'),
     service: tText('请核对 HTTPS 执行地址，并确认已部署合并版或执行端模板。', 'Check the HTTPS executor URL and deploy the combined or executor template.'),
     manager: tText('请在 Cloudflare 设置 ADMIN_ADDRESS 为管理钱包的非零公开地址，然后重新部署。', 'Set ADMIN_ADDRESS to the nonzero public manager address in Cloudflare and redeploy.'),
     password: tText('请使用支持 Web Crypto 的浏览器，并设置至少 12 位的独立备份密码。', 'Use a browser with Web Crypto and a unique backup password of at least 12 characters.'),
-    backup: tText('未能取得有效备份。请签名刷新，核对执行钱包后重新下载。', 'Could not retrieve a valid backup. Sign to refresh, check the executor and download again.'),
+    backup: tText('未能取得有效备份。请刷新并核对执行钱包，再签名下载。', 'Could not retrieve a valid backup. Refresh and verify the executor, then sign to download again.'),
     precision: tText('门槛的小数位数超过了该币种的精度。', 'The threshold exceeds the token’s decimal precision.'),
     asset: tText('当前归集模式不支持该币种。', 'This asset is not supported in this sweep mode.'),
     network: tText('无法核对网络或代币精度，请检查链和代币地址。', 'Cannot verify the network or token decimals. Check the chain and token address.'),

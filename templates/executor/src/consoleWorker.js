@@ -1,4 +1,4 @@
-import { verifyMessage, zeroAddress } from 'viem';
+import { keccak256, verifyMessage, zeroAddress } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { DurableObject } from 'cloudflare:workers';
 import { createMerchantDispatch } from './portable/worker-kit/merchant-dispatch.js';
@@ -7,6 +7,7 @@ import { loadConfig, walletAddress } from './config.js';
 import { resolveChain, tokenDecimals, isV3OnlyToken } from './sweep.js';
 import { rpc } from './lib/rpc.js';
 import { callView } from './lib/tx.js';
+import { consoleNetworks } from './consoleProtocol.js';
 import { DEFAULTS, planCommand, planMessage, scopeKey } from './sweepProtocol.js';
 import { createBackup, downloadBackup, hasBackup, loadWallet } from './executorWallet.js';
 import { deviceKey, registered, register } from './registeredChannels.js';
@@ -68,16 +69,42 @@ async function inspectPublic(env) {
   return { executor, networks, mode };
 }
 
-async function inspect(env, state, requestedChain) {
-  const { executor, keyState } = signer(env);
+function publicPlan(policy, results) {
+  const last = {};
+  const manualCounts = {};
+  if (!policy) return { policy: null, last, manualCounts, deviceHash: '' };
+  const { treasury, intervalMinutes, dailyLimit, maxGasGwei, maxFee, device } = policy;
+  const scopes = policy.scopes.map(scope => {
+    const id = scopeKey(scope);
+    const { chainId, token, threshold, orders } = scope;
+    manualCounts[id] = orders ? orders.split(',').length : 0;
+    const result = results?.[id];
+    if (result) {
+      const { at, status, tx } = result;
+      last[id] = { at, status, tx };
+    }
+    return { chainId, token, threshold, orders: '' };
+  });
+  return {
+    policy: { treasury, scopes, intervalMinutes, dailyLimit, maxGasGwei, maxFee, device: '' },
+    last, manualCounts, deviceHash: device ? keccak256(device) : '',
+  };
+}
+
+async function inspect(env, state, requestedChain, publicOnly = false) {
+  const account = signer(env);
   const { policy, version, mode, last } = state;
+  const { executor, keyState } = publicOnly && same(account.executor, policy?.treasury)
+    ? { executor: null, keyState: 'invalid' } : account;
   const [networks, entries] = await Promise.all([
     inspectNetworks(env, executor, policy, requestedChain),
     registered(env.scheduleStorage, policy),
   ]);
   const counts = Object.fromEntries(Object.entries(entries).map(([scope, paths]) => [scope, paths.length]));
-  return Response.json({ version, policy, mode, executor, keyState, networks, last, counts,
-    walletSource: env.source, hasBackup: await hasBackup(env) });
+  const report = { version, mode, executor, keyState, networks, counts,
+    walletSource: env.source, hasBackup: await hasBackup(env) };
+  if (publicOnly) return { ...report, ...publicPlan(policy, last) };
+  return Response.json({ ...report, policy, last });
 }
 
 async function validatePlan(env, policy) {
@@ -118,13 +145,13 @@ export class MerchantSigner extends DurableObject {
     });
   }
 
-  async current() {
+  async current(readOnly = false) {
     const env = this.runtime;
     const manager = env.ADMIN_ADDRESS;
-    return this.ctx.storage.transaction(async store => {
+    const load = async store => {
       const saved = await store.get(key);
-      const state = saved ?? { policy: null, executor: null, mode: 'paused' };
-      if (!saved && !manager && env.source === 'missing') return state;
+      const state = saved ? { ...saved } : { policy: null, executor: null, mode: 'paused' };
+      if (!readOnly && !saved && !manager && env.source === 'missing') return state;
       const upgrade = state.schema !== 2;
       if (upgrade) {
         const old = state.policy;
@@ -140,18 +167,25 @@ export class MerchantSigner extends DurableObject {
         (state.mode !== 'paused' && !same(signer(env).executor, state.executor));
       if (rotated) Object.assign(state, { manager, mode: 'paused' });
       if (upgrade || rotated) {
-        state.version = crypto.randomUUID();
-        await store.put(key, state);
+        this.initialVersion ??= crypto.randomUUID();
+        state.version = this.initialVersion;
+        if (!readOnly) {
+          await store.put(key, state);
+          this.initialVersion = null;
+          this.publicCache = null;
+          this.reportCache.clear();
+        }
       }
       return state;
-    });
+    };
+    return readOnly ? load(this.ctx.storage) : this.ctx.storage.transaction(load);
   }
 
   async health() {
     const state = await this.current();
     return {
       protocol: 2, configured: Boolean(this.runtime.ADMIN_ADDRESS && state.policy && same(state.executor, signer(this.runtime).executor)),
-      scheduled: state.mode !== 'paused', dryRun: state.mode !== 'live', publicStatus: true,
+      scheduled: state.mode !== 'paused', dryRun: state.mode !== 'live', publicStatus: true, publicReport: true,
     };
   }
 
@@ -165,6 +199,20 @@ export class MerchantSigner extends DurableObject {
     return cache.result;
   }
 
+  reportCache = new Map();
+
+  async publicReport(chainId) {
+    if (!Number.isSafeInteger(chainId) || !Object.hasOwn(consoleNetworks, chainId)) throw Error('network');
+    const existing = this.reportCache.get(chainId);
+    if (existing?.until > Date.now()) return existing.result;
+    const cache = { until: Infinity };
+    cache.result = this.current(true).then(state => inspect(this.runtime, state, chainId, true)).finally(() => {
+      cache.until = Date.now() + 15000;
+    });
+    this.reportCache.set(chainId, cache);
+    return cache.result;
+  }
+
   async fetch(request) {
     const { pathname, origin } = new URL(request.url);
     if (!this.runtime.ADMIN_ADDRESS) {
@@ -172,7 +220,9 @@ export class MerchantSigner extends DurableObject {
       return fail('manager', 409);
     }
     if (pathname === '/internal/sweep-channel' && request.method === 'POST') {
-      return register(request, await this.current(), this.ctx.storage, key);
+      const response = await register(request, await this.current(), this.ctx.storage, key);
+      if (response.ok) this.reportCache.clear();
+      return response;
     }
     if (pathname !== '/internal/sweep-admin') return new Response(null, { status: 404 });
     if (request.method === 'GET') {
@@ -208,6 +258,7 @@ export class MerchantSigner extends DurableObject {
         const backup = data.action === 'createBackup'
           ? await createBackup(this.runtime, data, backupKey)
           : await downloadBackup(this.runtime, data.executor);
+        if (backup && data.action === 'createBackup') this.reportCache.clear();
         return backup ? Response.json({ backup }) : fail('backup', 409);
       }
       if (data.action === 'pause') {
@@ -224,6 +275,7 @@ export class MerchantSigner extends DurableObject {
       state.version = crypto.randomUUID();
       await this.ctx.storage.put(key, state);
       this.publicCache = null;
+      this.reportCache.clear();
       return inspect(this.runtime, state, data.chainId ?? 78756);
     } finally {
       this.busy = false;
@@ -240,6 +292,7 @@ export class MerchantSigner extends DurableObject {
       const progress = await runSchedule(this.runtime, this.ctx, state, paths);
       Object.assign(state, progress);
       await this.ctx.storage.put(key, state);
+      this.reportCache.clear();
     } finally {
       this.busy = false;
     }

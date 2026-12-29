@@ -16,9 +16,9 @@ export default function Registration({ report, disabled }) {
   const valid = channel && value.length <= 4096 && !/[,，\p{Cc}\p{Cf}]/u.test(value) && !/^<SET_ME>(-|$)/.test(channel);
   const messages = {
     pending: tText('正在登记…', 'Registering…'),
-    registered: tText('已登记。签名刷新后可查看最新数量。', 'Registered. Sign to refresh the count.'),
+    registered: tText('已登记。刷新执行器状态可查看最新数量。', 'Registered. Refresh executor status to see the latest count.'),
     full: tText('已达到登记上限。', 'Registration limit reached.'),
-    failed: tText('无法确认登记结果。请签名刷新并核对登记权限。', 'Registration unconfirmed. Sign to refresh and check registration access.'),
+    failed: tText('无法确认登记结果。请刷新并核对登记权限。', 'Registration unconfirmed. Refresh and check registration access.'),
   };
 
   async function register() {

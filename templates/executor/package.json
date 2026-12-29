@@ -28,7 +28,7 @@
   "cloudflare": {
     "bindings": {
       "ADMIN_ADDRESS": {
-        "description": "在你能签名的钱包点「复制地址」（0x 加 40 位），用于验证每次管理操作。切勿填私钥或助记词。新部署自动生成随机执行钱包。用管理钱包签名查看地址、下载加密备份。Copy your signing wallet’s public address (EOA, 0x + 40 hex digits) to verify each admin action. Never paste a key or seed phrase. New deployments automatically generate a random executor wallet. Sign to view its address and download the encrypted backup."
+        "description": "在你能签名的钱包点「复制地址」（0x 加 40 位），用于验证每次管理操作。切勿填私钥或助记词。新部署自动生成随机执行钱包。查看执行地址和余额无需签名。下载加密备份需管理钱包签名。Copy your signing wallet’s public address (EOA, 0x + 40 hex digits) to verify each admin action. Never paste a key or seed phrase. New deployments automatically generate a random executor wallet. View its address and balances without signing. Sign with the manager wallet to download the encrypted backup."
       }
     }
   }

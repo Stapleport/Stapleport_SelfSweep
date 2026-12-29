@@ -1,9 +1,9 @@
-import { isAddress, zeroAddress } from 'viem';
+import { isAddress, keccak256, zeroAddress } from 'viem';
 import { prepareBackup, readBackup } from './executorBackup.js';
-import { rememberGrant } from './browserRegistration.js';
+import { deviceFor, rememberGrant } from './browserRegistration.js';
 import { contact, failure } from './consoleClient.js';
 import { consoleNetworks, uuid } from '../src/consoleProtocol.js';
-import { cleanPlan, MAX_CHANNELS, planCommand, planMessage, scopeKey } from '../src/sweepProtocol.js';
+import { cleanPlan, hex32, MAX_CHANNELS, planCommand, planMessage, scopeKey } from '../src/sweepProtocol.js';
 
 export { deviceFor } from './browserRegistration.js';
 
@@ -65,6 +65,34 @@ function readReport(raw, command) {
   const { walletSource, hasBackup } = raw;
   if (walletSource === 'generated' && (!executor || typeof hasBackup !== 'boolean')) throw failure('service');
   return { version, executor, keyState, mode, networks, policy, last, counts, walletSource, hasBackup };
+}
+
+export async function readPublicReport({ base, chainId, signal, address, previous }) {
+  if (!Number.isSafeInteger(chainId) || !Object.hasOwn(consoleNetworks, chainId)) throw failure('service');
+  const raw = await contact(base + '/api/v2/sweep-status/' + chainId, signal);
+  signal?.throwIfAborted();
+  if (raw.error) throw failure('publicReport');
+  const report = readReport(raw, { action: 'status', chainId });
+  const { policy } = report;
+  if (!policy) return report;
+  if (policy.device || (raw.deviceHash !== '' && !hex32(raw.deviceHash))) throw failure('service');
+  const manualCounts = {};
+  for (const scope of policy.scopes) {
+    const id = scopeKey(scope);
+    const count = raw.manualCounts?.[id];
+    if (scope.orders || !Number.isInteger(count) || count < 0 || count > MAX_CHANNELS) throw failure('service');
+    manualCounts[id] = count;
+  }
+  report.manualCounts = manualCounts;
+  report.deviceHash = raw.deviceHash;
+  if (previous?.version === report.version && previous.policy && !previous.restricted) {
+    report.policy = previous.policy;
+  } else {
+    const local = address && raw.deviceHash && await deviceFor(base, address, false);
+    if (local && keccak256(local) === raw.deviceHash) policy.device = local;
+    report.restricted = Object.values(manualCounts).some(Boolean) || (!!raw.deviceHash && !policy.device);
+  }
+  return report;
 }
 
 export async function requestV2({ base, address, signMessageAsync, signal, password, ...input }) {

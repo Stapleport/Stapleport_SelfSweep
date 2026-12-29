@@ -1,4 +1,5 @@
 import { admin } from './src/admin.js';
+import { consoleNetworks } from './src/consoleProtocol.js';
 export { MerchantSigner } from './src/consoleWorker.js';
 
 const signer = env => env.SWEEP_ENGINE.getByName('signer');
@@ -21,12 +22,16 @@ export default {
     if (pathname === '/api/v2/sweep-admin' || pathname === '/api/v2/sweep-channel') {
       return admin(request, signer(env), pathname === '/api/v2/sweep-channel');
     }
-    if (pathname === '/api/v2/sweep-public') {
+    const chain = /^\/api\/v2\/sweep-status\/([1-9]\d*)$/.exec(pathname)?.[1];
+    if (chain && (!Object.hasOwn(consoleNetworks, chain) || request.url.includes('?'))) return missing();
+    if (pathname === '/api/v2/sweep-public' || chain) {
       const headers = { ...cors, 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
       if (request.method !== 'GET') return new Response(null, { status: 405, headers });
       try {
-        return Response.json(await signer(env).publicStatus(), { headers });
+        const service = signer(env);
+        const result = chain ? await service.publicReport(Number(chain)) : await service.publicStatus();
+        return Response.json(result, { headers });
       } catch {
         return new Response(null, { status: 503, headers });
       }

@@ -98,13 +98,13 @@ export default function SweepTrial({ report, base, disabled }) {
     registering: tText('正在登记测试通道…', 'Registering the test channel…'),
     sending: tText('已登记，正在向通道发测试款…', 'Registered. Requesting a test deposit…'),
     full: tText('自动登记已满，未发测试款。', 'Registration limit reached. No deposit requested.'),
-    failed: tText('请核对水龙头和本浏览器的登记权限，签名刷新后再试。', 'Check faucet availability and browser access. Sign to refresh before trying again.'),
+    failed: tText('请核对水龙头和本浏览器的登记权限，刷新后再试。', 'Check faucet availability and browser access. Refresh before trying again.'),
     unavailable: tText('暂时无法领取，请检查水龙头额度和领取间隔。', 'Check the faucet quota and cooldown before trying again.'),
     unknown: tText('发放结果未知，请核对测试链记录，勿重复领取。', 'Outcome unknown. Check testnet activity before requesting more.'),
     funded: tText('该通道已有余额，等待更新。', 'The channel already has funds. Waiting for an update.'),
     sent: tText('水龙头已提交交易，等待到账。', 'Faucet transaction submitted. Waiting for the deposit.'),
   };
-  const progress = swept ? tText('通道已归集。签名刷新可核对执行器回执。', 'Channel swept. Sign to refresh the executor receipt.')
+  const progress = swept ? tText('通道已归集。刷新执行器状态可核对回执。', 'Channel swept. Refresh executor status to check the receipt.')
     : ready && balance > 0n ? tText('测试款已到账，等待定时归集。', 'Deposit received. Waiting for a scheduled sweep.')
       : messages[status || trial.state];
   return (
