@@ -1,6 +1,8 @@
 # Stapleport Collect · BSC USDT merchant example
 
-[简体中文](#中文指南) · [Developer guide](https://collect.stapleport.com/developers/en/) · [Recovery guide](https://collect.stapleport.com/developers/guides/recovery/en/) · [Integration support](https://stapleport.com/contact/)
+[简体中文](#中文指南) · [Developer guide](https://collect.stapleport.com/developers/en/) · [Recovery guide](https://collect.stapleport.com/developers/guides/recovery/en/)
+
+For integration help, please email [agent@stapleport.com](mailto:agent@stapleport.com) first. See [other contact options](https://stapleport.com/contact/).
 
 How do you reconcile a 10 USDT invoice when the customer pays 6, a sweep empties the address, and the customer pays the remaining 4? Run the example below. It uses the same order logic as the read-only BNB Smart Chain CLI.
 
@@ -48,7 +50,9 @@ Protect the treasury configuration and invoice display. Check node freshness, ti
 
 ## 中文指南
 
-[开发指南](https://collect.stapleport.com/developers/) · [异常处理](https://collect.stapleport.com/developers/guides/recovery/) · [接入支持](https://stapleport.com/contact/#zh)
+[开发指南](https://collect.stapleport.com/developers/) · [异常处理](https://collect.stapleport.com/developers/guides/recovery/)
+
+接入遇到问题，请优先发邮件至 [agent@stapleport.com](mailto:agent@stapleport.com)。也可查看[其他联系方式](https://stapleport.com/contact/#zh)。
 
 **请勿向演示地址付款，也不要输入私钥或助记词。** 示例不签名、不广播、不执行归集或发货。
 
