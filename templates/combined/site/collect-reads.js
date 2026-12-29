@@ -2,6 +2,7 @@ import { isAddress, toHex, zeroAddress } from 'viem'
 import { createReader, hubAbi } from './chain-read.js'
 import { markets } from './networks.js'
 import { readJson } from './read-rpc.js'
+import { readReceipts } from '../src/portable/collect-kit/receipts.js'
 
 const maxPaths = 200
 const contractFields = new Set(['chainId', 'contractAddress', 'contractName', 'functionName', 'params', 'rpc'])
@@ -55,15 +56,12 @@ function validResult(name, args, result) {
   if (name === 'getwalletadd') return account(result)
   if (name === 'getwalletadds') return result.length === args[1].length && result.every(account)
   if (name !== 'gettokensreceiveds') return result != null
-  const groups = args[1]
-  return result.length === groups.length && result.every(({ accountinfos, total_received }, index) => {
-    const group = groups[index]
-    return accountinfos.length === group.paths.length
-      && accountinfos.every((row, i) => row.path === group.paths[i].toLowerCase()
-        && row.token.toLowerCase() === group.token.toLowerCase() && account(row.account)
-        && row.received === row.balance + row.paid_total)
-      && accountinfos.reduce((sum, row) => sum + row.received, 0n) === total_received
-  })
+  try {
+    readReceipts(args[1], result, { isAddress })
+    return true
+  } catch {
+    return false
+  }
 }
 
 function upstream(network, env) {

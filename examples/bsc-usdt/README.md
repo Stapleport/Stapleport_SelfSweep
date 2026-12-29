@@ -39,6 +39,7 @@ node shop.mjs preview invoice-1
 ```
 
 - `create ID AMOUNT [TTL_SECONDS]` saves a random channel before reading the chain. It stores the derived invoice address (`wallet`), initial cumulative receipt and block hash together in `./orders.sqlite`. The default lifetime is 1,800 seconds from the initial block time. Retry with identical terms in the same directory. Changed terms fail. Keep the database private and backed up.
+- Use `invoice-1234` for a new order. Ambiguous hex IDs such as `0x1234` are rejected on creation. Existing orders retain their original UTF-8 channel encoding. Ship [receipts.js](./receipts.js) with the example. The reader's `isPaid` checks the minimum amount only. The shop also checks timing and sends excess payments to review.
 - `check` reads once. Repeat it to refresh. The CLI reports decimal strings in base units (1 USDT = 10¹⁸). It computes `delta = balance + paid_total - baseline`. Exact payment observed by expiry can be confirmed once by `create` or `check`. Partial payments stay pending until expiry. An unpaid expired invoice is `expired`. Excess, a total below baseline or a first full or partial payment observed after expiry requires `review`.
 - `preview` verifies `logicOf(0xd8af2e8f)` and `collect_auth`, checks authorization and simulates a nonempty `collectLean(treasury, token, paths, 0, 0, 0)` via `eth_call` without recording confirmation. Zero `collect_auth` allows any caller. Otherwise the treasury or configured caller may trigger the sweep. Empty balances return `skipped-empty`. Both SP chains `78756` and `78753` are supported with zero-fee `collectLean`; local `31337` requires confirming `logicOf(0xd8af2e8f)` yourself. Protocol fee is zero: the balance goes to the treasury in full and the operator pays BNB gas separately. `node collect.mjs --preview` and `node shop.mjs preview ID` produce the same unsigned calldata, simulation and zero-fee preview. Estimates can change. Reconcile actual treasury proceeds separately.
 
@@ -78,6 +79,7 @@ node shop.mjs preview invoice-1
 ```
 
 - `create` 依次接收订单号、USDT 金额和有效秒数，默认从初始区块时间起 1,800 秒。先保存随机通道，再把订单地址 `wallet`、累计到账基线和区块哈希一起写入当前目录的 `orders.sqlite`。在原目录按相同参数重试会复用原单，改动参数会报错。请保护并备份数据库。
+- 新订单可用 `invoice-1234`，拒绝 `0x1234` 这类歧义编号。原单重试和查询沿用原通道的 UTF-8 编码。单独复制示例时请带上 [receipts.js](./receipts.js)。读取器的 `isPaid` 只判断是否达到应付金额，订单程序还会检查时限，超付转人工复核。
 - `check` 每次核对一次。金额以最小单位的十进制字符串输出，1 USDT 等于 10¹⁸ 单位。按 `delta = balance + paid_total - baseline` 判断到账。截止前或截止时刚好足额，`create` 或 `check` 可记录一次确认。到期前少付为 `pending`，到期未付为 `expired`。超额、累计低于基线或逾期才观察到足额或部分付款均需 `review`。
 - `preview` 核验 `logicOf(0xd8af2e8f)` 与 `collect_auth`，余额非零时用 `eth_call` 模拟 `collectLean(treasury, token, paths, 0, 0, 0)`，不记录确认。空余额返回 `skipped-empty`。`collect_auth` 为零时任何人可触发，否则仅限国库或指定地址。SP 链 `78756`、`78753` 已支持零费 `collectLean`；本地 `31337` 链需自行确认 `logicOf(0xd8af2e8f)`。协议费为零、链上垫付为零：当前余额全额入国库，实际执行者另付 BNB 网络费，预估可能变化，国库净入账须另行核对。`node collect.mjs --preview` 与 `node shop.mjs preview ID` 的模拟、未签名交易与零费预览口径一致。
 

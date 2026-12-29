@@ -129,8 +129,14 @@ Deploy with the same `--config` file you edited. Start in observation mode. For 
 | `submission_unknown`、`pending_tx`、`nonce_mismatch` | 先核对同链执行账号的交易记录，禁止盲目重试。 |
 | `sweep_review`、`sweep_empty`、`sweep_failed`、`sweep_unconfirmed` | 分别表示需人工核实、未核实有效归集、回滚、超过 24 小时仍未确认。记录仍保留，同链新交易会受阻。先查回执和国库实收，只有核验成功才自动清除待核记录。 |
 
-可选 `WEBHOOK_URL` 接收 JSON 通知。另绑 `STATE` KV 后，批次轮询为每条路径和资产建立基线，`arrival` 报告后续累计收款增量，可能合并多笔到账并包含原始通道编号。演练也可更新 KV 和发送通知。独立保存交易哈希和业务账目。
+可选 `WEBHOOK_URL` 接收 JSON 通知。另绑 `STATE` KV 后，批次轮询按链 ID、Hub 和国库分别保存每条路径及资产的基线。地址大小写不影响归属。首次读取只记基线，`arrival` 报告后续累计收款增量，可能合并多笔到账并包含原始通道编号。切回之前的配置时沿用该配置的基线。若同一范围的累计收款倒退，整批保留原基线，需核对节点和链上记录。演练也可更新 KV 和发送通知。独立保存交易哈希和业务账目。
+
+升级时会保留旧键 `baseline:<chainId>`。旧记录无法确定 Hub 和国库归属，系统不会自动迁移。新键 `baseline:v2:<chainId>:<hub>:<treasury>` 首次读取时已有的收款需单独核对。
 
 私有调用方可用 `GET /status` 加 `x-status-token` 匹配 `STATUS_TOKEN` 查询内存中的最近一轮，未授权返回 404。`/internal/tick` 用 `x-internal-token` 匹配 `INTERNAL_TICK_TOKEN`，`GET` 查最近一轮，`POST` 主动触发整轮，未授权返回 401。两者均不通过 connected 网关公开。
 
 The private Worker saves the hash before one broadcast attempt. A pending or uncertain result blocks further submissions on that chain. Check finalized receipts and treasury proceeds before retrying. Webhooks may run during rehearsal.
+
+With `STATE` KV, the monitor keeps a baseline per chain, Hub, treasury, asset and path. Address case does not affect the key. Each scope starts with a silent read. Later `arrival` notifications report increases since the last reading for that scope, including when you switch back. If a total decreases, the whole batch retains its previous baselines. Verify the RPC and chain records before retrying.
+
+Upgrades leave the old `baseline:<chainId>` records untouched because they lack Hub and treasury identities. Reconcile any receipts already present when the monitor first reads the new scope.

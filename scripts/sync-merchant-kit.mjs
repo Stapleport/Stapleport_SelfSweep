@@ -7,7 +7,11 @@ if (![worker, collect].every(path => path && isAbsolute(path))) {
 }
 if (process.argv.slice(2).some(arg => arg !== '--check')) throw Error('Only --check is supported.')
 const read = path => readFile(path, 'utf8')
+const receipts = await read(join(collect, 'src/receipts.js'))
 const entries = [
+  ...['', 'templates/read/', 'templates/combined/', 'templates/executor/']
+    .map(prefix => [prefix + 'src/portable/collect-kit/receipts.js', receipts]),
+  ['examples/bsc-usdt/receipts.js', receipts],
   ['test/lean-meter.test.mjs', (await read(join(collect, 'test/lean-meter.test.mjs')))
     .replaceAll('../src/lean-meter.js', '../src/portable/collect-kit/lean-meter.js')],
   ['src/portable/collect-kit/lean-meter.js', await read(join(collect, 'src/lean-meter.js'))],

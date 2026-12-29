@@ -1,10 +1,11 @@
 import { pathToFileURL } from 'node:url';
 import {
-  createPublicClient, encodeFunctionData, erc20Abi, http, isAddress, isAddressEqual,
+  createPublicClient, erc20Abi, http, isAddress, isAddressEqual,
   keccak256, maxUint256, stringToBytes, zeroAddress,
 } from 'viem';
 import config from './collect.json' with { type: 'json' };
 import { encodeLeanCalldata, LEAN_SELECTOR, ZERO_ADDRESS } from './lean.mjs';
+import { compareAmounts, readReceipts } from './receipts.js';
 
 const { chainId, hub, token, decimals, abi } = config;
 
@@ -28,10 +29,15 @@ function units(value) {
 }
 
 export function isPaid(baseline, received, expected) {
-  const delta = units(received) - units(baseline);
-  const due = units(expected);
-  check(delta >= 0n && due > 0n, 'Review baseline and expected amount');
-  return delta >= due;
+  const amounts = { received: units(received), baseline: units(baseline), due: units(expected) };
+  const { relation } = compareAmounts(amounts);
+  return relation === 'exact' || relation === 'excess';
+}
+
+export function readChannelReceipt(wallet, path, groups) {
+  const [{ rows: [row] }] = readReceipts([{ token, paths: [path], accounts: [wallet] }], groups, { isAddress });
+  check(row.received < maxUint256, 'Invalid receipt');
+  return row;
 }
 
 export function encodeImputationAll(treasury, channel) {
@@ -63,12 +69,7 @@ export async function readCollect({ RPC_URL, TREASURY, CHANNEL } = process.env, 
       read('logicOf', [LEAN_SELECTOR]),
     ]);
     check(leanLogic !== ZERO_ADDRESS, 'collectLean is not registered on this Hub; stop and upgrade before sweeping');
-    check(groups.length === 1 && groups[0].accountinfos.length === 1, 'Expected one channel');
-    const row = groups[0].accountinfos[0];
-    check(wallet !== zeroAddress && isAddressEqual(row.account, wallet) &&
-      isAddressEqual(row.token, token) && row.path === path, 'Channel mismatch');
-    check(row.received < maxUint256 && row.balance + row.paid_total === row.received &&
-      groups[0].total_received === row.received, 'Invalid receipt');
+    const row = readChannelReceipt(wallet, path, groups);
     const snapshot = { blockNumber: blockNumber.toString(), path, wallet, received: row.received.toString() };
     if (operator === undefined) return snapshot;
     check(isAddress(operator) && operator !== zeroAddress, 'Set OPERATOR to a public BSC address');

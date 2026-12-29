@@ -1,5 +1,6 @@
 import { decodeFunctionResult, encodeFunctionData, http, isAddress, zeroAddress } from 'viem';
 import registry from '../registry.json' with { type: 'json' };
+import { readReceipts } from '../src/portable/collect-kit/receipts.js';
 
 export { accountOfPath, balanceOfPath, receivedOfPath, orderToPath, buildOrder } from '@stapleport/collect-kit';
 
@@ -13,22 +14,29 @@ const rpc = http(chain.meta.rpc, {
 })({});
 
 export const trialCaller = async (functionName, params) => {
-  const [treasury, groups] = params;
-  const group = groups?.[0];
-  const path = group?.paths?.[0];
-  if (functionName !== 'gettokensreceiveds' || !isAddress(treasury) || treasury === zeroAddress
-    || groups?.length !== 1 || group?.token !== zeroAddress || group.paths?.length !== 1
-    || !/^0x[0-9a-f]{64}$/i.test(path)) throw Error('invalid-trial-channel');
+  if (!Array.isArray(params) || params.length !== 2) throw Error('invalid-trial-channel');
+  const [treasury, target] = params;
+  const wallet = functionName === 'getwalletadd';
+  if (!isAddress(treasury) || treasury === zeroAddress) throw Error('invalid-trial-channel');
+  if (!wallet && (functionName !== 'gettokensreceiveds' || !Array.isArray(target) || target.length !== 1
+    || target[0]?.token !== zeroAddress || !Array.isArray(target[0].paths) || target[0].paths.length !== 1)) {
+    throw Error('invalid-trial-channel');
+  }
+  const path = wallet ? target : target[0].paths[0];
+  if (typeof path !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(path)) throw Error('invalid-trial-channel');
 
   const id = await rpc.request({ method: 'eth_chainId' });
   if (BigInt(id) !== BigInt(chainId)) throw Error('trial-chain-mismatch');
   const data = encodeFunctionData({ abi, functionName, args: params });
   const raw = await rpc.request({ method: 'eth_call', params: [{ to: chain.Imputations, data }, 'latest'] });
   const result = decodeFunctionResult({ abi, functionName, data: raw });
-  const row = result[0]?.accountinfos[0];
-  if (result.length !== 1 || result[0].accountinfos.length !== 1
-    || row.path !== path.toLowerCase() || row.token !== zeroAddress || row.account === zeroAddress
-    || row.received !== row.balance + row.paid_total || row.received !== result[0].total_received) {
+  if (wallet) {
+    if (!isAddress(result) || result === zeroAddress) throw Error('trial-channel-mismatch');
+    return result;
+  }
+  try {
+    readReceipts(target, result, { isAddress });
+  } catch {
     throw Error('trial-channel-mismatch');
   }
   return result;

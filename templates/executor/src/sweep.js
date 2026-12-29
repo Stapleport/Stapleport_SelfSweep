@@ -4,6 +4,7 @@ import registry from '../registry.json' with { type: 'json' };
 import { quoteCompensation } from './lib/compensation.js';
 import { quoteStandard } from './lib/standard.js';
 import { prepareMerchantFees } from './portable/worker-kit/merchant-fees.js';
+import { readReceipts } from './portable/collect-kit/receipts.js';
 import { dispatchLimits, scheduledGroups } from './limits.js';
 import { sweepPolicy } from './policy.js';
 import { rpc, fmtNative } from './lib/rpc.js';
@@ -362,9 +363,14 @@ export async function sweepChain(env, cfg, wallet, chainId, options = {}) {
   const result = [];
   for (let offset = 0; offset < paths.length; offset += 100) {
     const batch = paths.slice(offset, offset + 100);
-    result.push(...await callView(rpcUrl, imputations, 'gettokensreceiveds', [
-      cfg.treasury, tokensToQuery.map(token => ({ token, paths: batch })),
-    ]));
+    const queries = tokensToQuery.map(token => ({ token, paths: batch }));
+    const groups = await callView(rpcUrl, imputations, 'gettokensreceiveds', [cfg.treasury, queries]);
+    try {
+      readReceipts(queries, groups);
+    } catch {
+      throw Error('incomplete_balance');
+    }
+    result.push(...groups);
   }
   const balances = balancesByTokenPath(result);
 

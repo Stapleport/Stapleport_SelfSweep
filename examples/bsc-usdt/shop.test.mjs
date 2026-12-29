@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeFunctionData, keccak256, stringToBytes, zeroAddress } from 'viem'
-import { database, quote, run, units } from './shop.mjs'
-import { readCollect } from './collect.mjs'
+import { decodeFunctionData, keccak256, maxUint256, stringToBytes, zeroAddress } from 'viem'
+import { database, quote, run, units, validateRow } from './shop.mjs'
+import { isPaid, readCollect } from './collect.mjs'
 import config from './collect.json' with { type: 'json' }
 
 import { rates, replay, sample as env, simulatedChain } from './demo.mjs'
@@ -23,6 +23,48 @@ test('offline replay counts both payments once across a sweep', async () => {
   const rows = await replay()
   assert.deepEqual(rows.map(row => row.delta), ['0', '6', '6', '10', '10'])
   assert.deepEqual(rows.map(row => row.newlyConfirmed), [false, false, false, true, false])
+})
+
+test('new hex order IDs are rejected and old orders keep their UTF-8 channel path', async t => {
+  const db = database(':memory:')
+  t.after(() => db.close())
+  const { state, client } = simulatedChain()
+  const id = '0x1234'
+  const retry = () => run(db, client, ['create', id, '1'], env)
+  await assert.rejects(retry(), /ambiguous_channel/)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM orders').get().n, 0)
+  const { chainId, token, hub, decimals } = config
+  const terms = JSON.stringify({ treasury: env.TREASURY, chainId, token, hub, decimals, due: units('1'), ttl: 1800 })
+  db.prepare('INSERT INTO orders(id, channel, terms) VALUES (?, ?, ?)').run(id, id, terms)
+  const first = await retry()
+  assert.equal(first.path, keccak256(stringToBytes(id)))
+  state.number++
+  state.balance = 1n
+  const partial = await run(db, client, ['check', id], env)
+  assert.equal(partial.path, first.path)
+  assert.equal(partial.status, 'pending')
+  assert.equal(partial.newlyConfirmed, false)
+})
+
+test('expected wallet, receipt arithmetic, group total and the failure sentinel are checked', () => {
+  const path = config.encodingTestOnly.path
+  const row = { path, token: config.token, account: env.OPERATOR, balance: 0n, paid_total: 2n, received: 2n }
+  const checkRow = (changes, total = 2n) => validateRow(env.OPERATOR, path,
+    [{ accountinfos: [{ ...row, ...changes }], total_received: total }])
+  assert.deepEqual(checkRow({}), row)
+  assert.throws(() => checkRow({ account: env.TREASURY }), /unexpected account/)
+  assert.throws(() => checkRow({ balance: 1n }), /inconsistent receipt/)
+  assert.throws(() => checkRow({}, 3n), /inconsistent group/)
+  assert.throws(() => checkRow({ paid_total: maxUint256, received: maxUint256 }, maxUint256), /Invalid receipt/)
+})
+
+test('the reader only checks the minimum increase while the shop reviews overpayments', () => {
+  assert.equal(isPaid('10', '10', '5'), false)
+  assert.equal(isPaid('10', '14', '5'), false)
+  assert.equal(isPaid('10', '15', '5'), true)
+  assert.equal(isPaid('10', '16', '5'), true)
+  assert.throws(() => isPaid('10', '9', '5'), /below baseline/)
+  assert.throws(() => isPaid(String(maxUint256 - 1n), String(maxUint256 - 1n), '2'), /invalid target/)
 })
 
 test('empty preview skips the call and preview never consumes confirmation', async t => {

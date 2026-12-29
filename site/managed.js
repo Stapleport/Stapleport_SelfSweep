@@ -1,5 +1,6 @@
 import { isAddress, maxUint256, zeroAddress } from 'viem'
 import { orderToPath } from '@stapleport/collect-kit'
+import { isAmbiguousChannel } from '../src/portable/collect-kit/receipts.js'
 import { availableAssets, testToken } from './networks.js'
 
 const api = 'https://api.stapleport.com/v1'
@@ -25,7 +26,7 @@ export function prepareRegistration(input) {
       !same(network.hub, market.hub) || !same(network.token, market.token)) throw unsupported()
   if (!snapshot || typeof snapshot !== 'object') throw invalid()
   const { treasury, order, path, address: wallet, balance, paid, received, collectAuth, blockNumber, blockHash } = snapshot
-  if (!identifier(order) || /^0x[0-9a-f]+$/i.test(order)) {
+  if (!identifier(order) || isAmbiguousChannel(order)) {
     throw issue('managed-channel', 'Use the exact channel ID with 4–40 letters, numbers, hyphens or underscores.')
   }
   if (!address(treasury) || !address(wallet) || same(treasury, wallet) || !same(path, orderToPath(order)) ||

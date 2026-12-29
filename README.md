@@ -110,6 +110,14 @@ The code in [site/quick](site/quick) is the Collect quick flow. [Standalone.jsx]
 
 `site/quick` 保存 Collect 自托管快速体验的同源代码。独立版只适配导航、钱包、网络和托管入口，部署不用拉取其他仓库。改公共流程的维护者可用 `pnpm run sync:quick /path/to/quick` 更新明确列出的组件与样式。部署和安装均不执行同步。
 
+The [local Collect Kit](src/portable/collect-kit/receipts.js) validates each path, asset, account and receipt total. The monitor records a baseline on its first read and reports later increases. A fixed invoice compares the increase with the amount due. Keep the exact original channel or stored path for lookups. Choose a distinct ID such as `invoice-1234` for new orders because `0x1234` can mean text or bytes.
+
+[本地 Collect Kit](src/portable/collect-kit/receipts.js) 按路径和币种核对回执、非零账户与合计，已知预期账户时还会核对地址。监控首次读取只存基线，后续通知累计到账的增量。定额订单另按应付金额区分部分支付、付清和超付。旧通道按原编号或已存路径查询，新订单请用 `invoice-1234` 等明确编号，避免 `0x1234` 的文本与字节歧义。
+
+Maintainers can set `WORKER_KIT_ROOT` and `COLLECT_KIT_ROOT` to absolute source directories and run `node scripts/sync-merchant-kit.mjs` in the full checkout. Append `--check` to verify the copies without writing files.
+
+维护者在完整仓库中将 `WORKER_KIT_ROOT` 和 `COLLECT_KIT_ROOT` 设为两个源码仓的绝对路径，运行 `node scripts/sync-merchant-kit.mjs` 更新内置模块。加 `--check` 仅校验副本。
+
 ## More examples · 更多示例
 
 [Offline BSC USDT shop](examples/bsc-usdt/README.md) · [CREATE2 walkthrough](examples/bsc-usdt/CREATE2.md) · [中文分址实验](examples/bsc-usdt/CREATE2.zh.md) · [Reconcile a 1 USDT payment](examples/bsc-usdt/SETTLEMENT.md) · [WooCommerce](https://collect.stapleport.com/developers/guides/woocommerce/en/) · [Integrations](https://collect.stapleport.com/developers/guides/integrations/en/) · [MIT](LICENSE)

@@ -1,5 +1,6 @@
 import { getAddress, isAddress, maxUint256, zeroAddress } from 'viem'
 import { orderToPath } from '@stapleport/collect-kit'
+import { assertNewChannel, compareAmounts } from '../src/portable/collect-kit/receipts.js'
 
 function fail(code, message) {
   throw Object.assign(new Error(message), { code })
@@ -57,6 +58,7 @@ function read(snapshot, network, previous) {
 }
 
 export function createInvoice(snapshot, amount, network) {
+  assertNewChannel(snapshot?.order)
   const current = read(snapshot, network)
   const expected = units(amount, current.decimals)
   if (current.received !== 0n) fail('channel-used', 'Choose a fresh channel with no prior receipts.')
@@ -73,7 +75,7 @@ export function updateInvoice(invoice, snapshot, network) {
     fail('stale-snapshot', 'The finalized block or cumulative receipts conflict with the last read.')
   }
   const { expected } = invoice
-  const status = received === 0n ? 'waiting' : received < expected ? 'partial'
-    : received === expected ? 'paid' : 'overpaid'
+  const { relation } = compareAmounts({ received, baseline: 0n, due: expected })
+  const status = { none: 'waiting', short: 'partial', exact: 'paid', excess: 'overpaid' }[relation]
   return Object.freeze({ ...current, expected, status })
 }

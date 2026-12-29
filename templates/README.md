@@ -57,6 +57,10 @@ To register matching new orders from Collect’s self-hosted payment pages autom
 
 ## 维护 · Maintenance
 
+三个模板各自携带 `src/portable/collect-kit/receipts.js`。在完整仓库按[维护说明](../README.md#source-and-packaging--源码与打包)同步并检查副本，独立部署无需访问父目录。
+
+Each template carries its own `src/portable/collect-kit/receipts.js`. Run the merchant Kit sync and check in the full checkout. A deployed template reads only its local copy.
+
 Cloudflare 仅复制选中的模板子目录。合并版与执行端均包含控制台源码，由 `Stapleport_Web_newui/scripts/sync-worker-console.mjs` 同步。Wrangler 在部署时通过自定义构建生成页面，以静态资源形式随 Worker 发布。
 
 Cloudflare copies only the selected subdirectory. Each template includes its own Wrangler configuration, lock file, registry and local dependencies. Keep the read handlers in combined and read synchronized. Keep the signing, scheduler and console protocol sources in combined and executor synchronized. The repository root deploys the standalone demo.

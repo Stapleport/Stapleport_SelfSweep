@@ -7,8 +7,9 @@ import {
   maxUint256, parseUnits, stringToBytes, zeroAddress,
 } from 'viem'
 import config from './collect.json' with { type: 'json' }
-import { encodeImputationAll } from './collect.mjs'
+import { encodeImputationAll, readChannelReceipt } from './collect.mjs'
 import { LEAN_SELECTOR, ZERO_ADDRESS } from './lean.mjs'
+import { assertNewChannel, compareAmounts } from './receipts.js'
 
 const { hub, token, abi, decimals, chainId } = config
 const list = 'https://api.stapleport.com/v1/chains?project=imputations'
@@ -30,22 +31,22 @@ export function units(amount) {
 }
 
 export function validateRow(wallet, path, groups) {
-  assert(groups.length === 1 && groups[0].accountinfos.length === 1, 'Bad group shape')
-  const r = groups[0].accountinfos[0]
-  assert(publicAddress(wallet) === r.account && r.token === token && r.path === path, 'Channel mismatch')
-  assert(r.received === groups[0].total_received && r.received === r.balance + r.paid_total &&
-    r.received < maxUint256, 'Inconsistent received amount')
-  return r
+  const account = publicAddress(wallet)
+  const { balance, paidTotal, received } = readChannelReceipt(account, path, groups)
+  return { path, token, account, balance, paid_total: paidTotal, received }
 }
 
-export function classify(order, now, receipt) {
-  const delta = BigInt(now.received) - BigInt(order.baseline)
-  const due = BigInt(order.due)
-  if (delta < 0n || delta > due) return 'review'
-  if (receipt) return delta === due ? 'confirmed' : 'review'
-  if (Number(now.timestamp) > order.expires) return delta === 0n ? 'expired' : 'review'
-  return delta === due ? 'confirmed' : 'pending'
+function evaluate(order, now, receipt) {
+  const { baseline, due } = order
+  const { received } = now
+  if (BigInt(received) < BigInt(baseline)) return { status: 'review', delta: BigInt(received) - BigInt(baseline) }
+  const { delta, relation } = compareAmounts({ received, baseline, due })
+  if (receipt) return { delta, status: relation === 'exact' ? 'confirmed' : 'review' }
+  if (Number(now.timestamp) > order.expires) return { delta, status: relation === 'none' ? 'expired' : 'review' }
+  return { delta, status: { none: 'pending', short: 'pending', exact: 'confirmed', excess: 'review' }[relation] }
 }
+
+export const classify = (order, now, receipt) => evaluate(order, now, receipt).status
 
 export function quote(gross, exempt, { owner_fee, helper_fee, affiliate_fee }) {
   const rates = [owner_fee, helper_fee, affiliate_fee]
@@ -135,6 +136,7 @@ export async function run(db, client, [action, id, amount, ttl = '1800'], env) {
   const deployment = { treasury, chainId, token, hub, decimals }
   const find = () => db.prepare('SELECT * FROM orders WHERE id=?').get(id)
   if (action === 'create') {
+    if (!find()) assertNewChannel(id)
     assert(/^[1-9]\d{0,7}$/.test(ttl), 'Invalid TTL seconds')
     const terms = serialize({ ...deployment, due: units(amount), ttl: Number(ttl) })
     db.prepare('INSERT INTO orders(id, channel, terms) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING')
@@ -148,6 +150,7 @@ export async function run(db, client, [action, id, amount, ttl = '1800'], env) {
   const operator = action === 'preview' ? publicAddress(env.OPERATOR) : undefined
   const now = await snapshot(client, treasury, order.channel, operator)
   if (!order.initial) {
+    compareAmounts({ received: now.received, baseline: now.received, due })
     const initial = { ...now, expires: Number(now.timestamp) + lifetime }
     db.prepare('UPDATE orders SET wallet=?, initial=? WHERE id=? AND initial IS NULL')
       .run(now.wallet, serialize(initial), id)
@@ -161,9 +164,9 @@ export async function run(db, client, [action, id, amount, ttl = '1800'], env) {
     await canonical(client, s)
   }
   const terms = { due, expires: initial.expires, baseline: initial.received }
-  const status = classify(terms, now, receipt)
+  const { status, delta } = evaluate(terms, now, receipt)
   const newlyConfirmed = action !== 'preview' && status === 'confirmed' && !receipt && confirm(db, id, now)
-  return { id, status, newlyConfirmed, ...terms, delta: now.received - BigInt(terms.baseline), ...now }
+  return { id, status, newlyConfirmed, ...terms, delta, ...now }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
@@ -174,7 +177,9 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     try { console.log(serialize(await run(db, client, process.argv.slice(2), process.env))) }
     finally { db.close() }
   } catch (e) {
-    console.error(e.name === 'AssertionError' ? e.message.split('\n')[0] : 'Read or storage error. Hold for review.')
+    if (e instanceof RangeError && e.message === 'ambiguous_channel') {
+      console.error('Ambiguous hex order ID. Choose a name such as invoice-1234.')
+    } else console.error(e.name === 'AssertionError' ? e.message.split('\n')[0] : 'Read or storage error. Hold for review.')
     process.exitCode = 1
   }
 }

@@ -7,19 +7,24 @@ export function useGatewayRead(caller, functionName, params, { pollMs = 0 } = {}
     : null, [caller, functionName, key]);
   const [result, setResult] = useState(null);
   const [fetching, setFetching] = useState(null);
+  const active = useRef(null);
   const inFlight = useRef(null);
+  const version = useRef(0);
 
   const refetch = useCallback(async () => {
-    if (!request || inFlight.current === request) return;
+    if (!request || active.current !== request || inFlight.current === request) return;
+    const run = ++version.current;
     inFlight.current = request;
     setFetching(() => request);
     try {
       const data = await request();
+      if (run !== version.current) return;
       if (inFlight.current === request) setResult({ request, data, error: null });
     } catch (e) {
+      if (run !== version.current) return;
       if (inFlight.current === request) setResult({ request, error: String(e?.message || e) });
     } finally {
-      if (inFlight.current === request) {
+      if (run === version.current && inFlight.current === request) {
         inFlight.current = null;
         setFetching(null);
       }
@@ -28,12 +33,15 @@ export function useGatewayRead(caller, functionName, params, { pollMs = 0 } = {}
 
   useEffect(() => {
     if (!request) return;
+    active.current = request;
     refetch();
     const id = pollMs && setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) refetch();
     }, pollMs);
     return () => {
       if (id) clearInterval(id);
+      active.current = null;
+      version.current++;
       inFlight.current = null;
     };
   }, [refetch, pollMs, request]);

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { TrialAction, useTrialCaller } from './consoleEnvironment.jsx';
 import { formatEther, isAddress, parseEther, zeroAddress } from 'viem';
 import { tText } from './consoleEnvironment.jsx';
-import { accountOfPath, balanceOfPath, orderToPath, receivedOfPath } from './workerTrial.js';
+import { channelRead } from './receipts.js';
+import { orderToPath } from './workerTrial.js';
 import { buildOrder } from './workerTrial.js';
 import { AddressWithCopy } from './consoleEnvironment.jsx';
 import { useGatewayRead } from './useGatewayRead.js';
@@ -34,11 +35,11 @@ export default function SweepTrial({ report, base, disabled }) {
   useLayoutEffect(() => () => request.current?.abort(), []);
   const path = orderToPath(trial.order);
   const monitoring = !!trial.state && !expired;
-  const read = useGatewayRead(caller, 'gettokensreceiveds', [treasury, [{ token, paths: [path] }]],
+  const addressRead = useGatewayRead(caller, 'getwalletadd', [treasury, path]);
+  const balances = useGatewayRead(caller, 'gettokensreceiveds', [treasury, [{ token, paths: [path] }]],
     { pollMs: monitoring ? 10000 : 0 });
-  const target = accountOfPath(read.data, path);
-  const balance = balanceOfPath(read.data, path);
-  const received = receivedOfPath(read.data, path);
+  const read = channelRead(token, path, addressRead, balances);
+  const { account: target, balance, received } = read.data ?? {};
   const ready = typeof target === 'string' && isAddress(target) && target !== zeroAddress && balance != null && received != null;
   const swept = ready && received > 0n && balance === 0n;
   useEffect(() => {

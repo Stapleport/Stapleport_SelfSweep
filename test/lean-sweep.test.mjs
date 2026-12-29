@@ -113,20 +113,15 @@ function makeRpc(options = {}) {
           return encodeAbiParameters([{ type: 'uint8' }], [options.decimals ?? 18]);
         }
         if (data.startsWith('0xebbc6bfb') || data.startsWith('0x' + keccak256(toHex('gettokensreceiveds(address,(address,bytes32[])[])')).slice(2, 10))) {
-          const groups = [];
-          for (const [token, perPath] of state.balances) {
-            const accountinfos = [];
-            let total = 0n;
-            for (const [path, balance] of perPath) {
-              if (balance <= 0n && !state.includeZeroRows) continue;
-              const received = balance;
-              accountinfos.push({ path, token, account: WALLET.address.toLowerCase(), balance, paid_total: 0n, received });
-              total += received;
-            }
-            if (accountinfos.length || state.includeZeroGroups) {
-              groups.push({ accountinfos, total_received: total });
-            }
-          }
+          const [, queries] = decodeFunctionData({ abi: ABI, data }).args;
+          const groups = queries.map(({ token, paths }) => {
+            const accountinfos = paths.map(path => {
+              const balance = state.balances.get(token.toLowerCase())?.get(path) ?? 0n;
+              return { path, token, account: WALLET.address, balance, paid_total: 0n, received: balance };
+            });
+            return { accountinfos, total_received: accountinfos.reduce((sum, row) => sum + row.received, 0n) };
+          });
+          options.changeReceipts?.(groups);
           return encodeAbiParameters(
             [{ type: 'tuple[]', components: [
               { type: 'tuple[]', name: 'accountinfos', components: [
@@ -265,6 +260,22 @@ test('single token: real calldata estimateGas and zero advance', async () => {
     assert.equal(estimate.params[0].value, '0x0');
     assert.equal(state.sent.length, 1);
   });
+});
+
+test('incomplete or inconsistent receipts stop a batch before signing', async () => {
+  for (const changeReceipts of [
+    groups => groups.pop(),
+    groups => groups[0].accountinfos.pop(),
+    groups => groups[0].total_received++,
+    groups => groups[0].accountinfos[0].paid_total++,
+  ]) {
+    await withMockRpc({ changeReceipts }, async ({ state }) => {
+      const env = baseEnv();
+      await assert.rejects(sweepChain(env, cfg(env), WALLET, CHAIN_ID), RangeError);
+      assert.equal(state.txCount, 0);
+      assert.equal(state.sent.length, 0);
+    });
+  }
 });
 
 test('DRY_RUN signs nothing and broadcasts nothing', async () => {

@@ -1,6 +1,7 @@
 import { getAddress, isAddress, parseEther, zeroAddress } from 'viem'
 import { executorBody } from './executor-plan.js'
 import { availableAssets } from './networks.js'
+import { isAmbiguousChannel } from '../src/portable/collect-kit/receipts.js'
 
 const fail = code => { throw Object.assign(new Error(code), { code }) }
 const requireThat = (ok, code) => { if (!ok) fail(code) }
@@ -19,7 +20,8 @@ export function configVars({ network, snapshot, operator, strategy, advance, sha
   requireThat(availableAssets.includes(network), 'invalid-snapshot')
   const order = snapshot?.order
   requireThat(typeof order === 'string' && order.length > 0 && order.length <= 100 &&
-    !/[\s,\u0000-\u001f\u007f]/u.test(order) && !/^(?:0x[0-9a-f]*|[0-9a-f]{64}|ssx_.+)$/i.test(order), 'invalid-snapshot')
+    !/[\s,\u0000-\u001f\u007f]/u.test(order) && !isAmbiguousChannel(order) &&
+    !/^(?:[0-9a-f]{64}|ssx_.+)$/i.test(order), 'invalid-snapshot')
   requireThat(['normal', 'lean', 'reimburse'].includes(strategy), 'invalid-mode')
   const compensate = strategy === 'reimburse'
   const mode = strategy === 'normal' ? 'normal' : 'lean'

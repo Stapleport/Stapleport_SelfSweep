@@ -4,24 +4,18 @@ import {
   getAddress,
   http,
   isAddress,
-  parseAbi,
   toHex,
 } from 'viem'
 import registry from '../registry.json' with { type: 'json' }
 import { testnet } from './networks.js'
+import { fail, isHash, logAbi, quantity } from './chain-values.js'
 import { fetchRead } from './read-fetch.js'
 import { NATIVE, orderToPath } from '@stapleport/collect-kit'
+import { readReceipts } from '../src/portable/collect-kit/receipts.js'
 
 export const { chainId: CHAIN_ID, hub: HUB, rpc: RPC } = testnet
 export const hubAbi = registry.contracts.Imputations.abi
-export const logAbi = parseAbi([
-  'struct LogUint { uint256 subId; string name; uint256 amount; }',
-  'struct LogAddress { uint256 subId; string name; address target; }',
-  'struct LogData { uint256 subId; string name; bytes data; }',
-  'struct Entry { uint256 id; uint256 timestamp; address user; uint256 actionId; string kind; LogUint[] uints; LogAddress[] addresses; LogData[] datas; }',
-  'struct Page { Entry[] logs; uint256 totalCount; bool hasMore; }',
-  'function getUserLogs(address contractAddress, address user, uint256 offset, uint256 limit) view returns (Page result)',
-])
+export { fail, isHash, logAbi, protocolFee, quantity } from './chain-values.js'
 
 const makeTransport = (url, viaWorker) => http(url, {
   fetchFn: viaWorker ? undefined : fetchRead,
@@ -30,10 +24,6 @@ const makeTransport = (url, viaWorker) => http(url, {
   batch: { batchSize: 8 },
   fetchOptions: { redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer' },
 })({})
-
-export function fail(code, message, cause) {
-  throw Object.assign(new Error(message, { cause }), { code })
-}
 
 export function addressOf(value, role) {
   const text = typeof value === 'string' ? value.trim() : ''
@@ -46,23 +36,6 @@ export function addressOf(value, role) {
 export function channelInput({ treasury, order }) {
   if (typeof order !== 'string' || !order.trim()) fail('invalid-order', 'Enter the complete channel name.')
   return { treasury: addressOf(treasury, 'treasury'), order, path: orderToPath(order) }
-}
-
-export const isHash = value => typeof value === 'string' && /^0x[0-9a-f]{64}$/i.test(value)
-
-export function quantity(value) {
-  if (typeof value !== 'string' || !/^0x[0-9a-f]+$/i.test(value)) {
-    fail('rpc-failed', 'The RPC returned an invalid number.')
-  }
-  return BigInt(value)
-}
-
-export function protocolFee(amount, rates, exempt) {
-  if (exempt) return 0n
-  const fee = [rates.owner_fee, rates.helper_fee, rates.affiliate_fee]
-    .reduce((sum, rate) => sum + amount * rate / 10n ** 18n, 0n)
-  if (fee >= amount) fail('invalid-fee', 'The contract fees would consume the entire balance.')
-  return fee
 }
 
 export function createReader(network = testnet, { viaWorker = false, origin = globalThis.location?.origin } = {}) {
@@ -114,13 +87,16 @@ export function createReader(network = testnet, { viaWorker = false, origin = gl
 
   const hubView = (name, args, height) => view(HUB, hubAbi, name, args, height)
 
-  async function channelAt({ treasury, path }, height) {
-    const result = await hubView('gettokensreceiveds', [treasury, [{ token: TOKEN, paths: [path] }]], height)
-    const row = result[0]?.accountinfos?.[0]
-    if (row?.path !== path || row.token !== TOKEN || row.received !== row.balance + row.paid_total) {
-      fail('rpc-failed', 'The response does not match this asset channel.')
+  async function channelAt({ treasury, path, address }, height) {
+    const query = { token: TOKEN, paths: [path] }
+    const result = await hubView('gettokensreceiveds', [treasury, [query]], height)
+    const expected = address === undefined ? query : { ...query, accounts: [address] }
+    try {
+      const [{ rows: [row] }] = readReceipts([expected], result, { isAddress })
+      return { address: getAddress(row.account), balance: row.balance, paid: row.paidTotal, received: row.received }
+    } catch (cause) {
+      fail('rpc-failed', 'The response does not match this asset channel.', cause)
     }
-    return { address: addressOf(row.account, 'channel'), balance: row.balance, paid: row.paid_total, received: row.received }
   }
 
   async function settingsAt(treasury, height) {

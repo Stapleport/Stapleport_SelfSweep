@@ -8,6 +8,7 @@ import registry from '../registry.json' with { type: 'json' }
 import { CHAIN_ID, HUB, RPC, readSnapshot } from '../site/chain.js'
 import { logAbi } from '../site/chain-read.js'
 import { encodeImputationallCalldata, encodeLeanCollect } from '../src/portable/collect-kit/index.js'
+import { isAmbiguousChannel, readReceipts } from '../src/portable/collect-kit/receipts.js'
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -15,7 +16,7 @@ const { positionals, values } = parseArgs({
 })
 const [input = '0x1111111111111111111111111111111111111111', order = 'demo-000001'] = positionals
 assert(positionals.length <= 2 && isAddress(input) && input !== zeroAddress, 'Expected a non-zero treasury address')
-assert(/^[A-Za-z0-9_-]{4,64}$/.test(order) && !/^0x[0-9a-f]*$/i.test(order), 'Use a non-hex ASCII channel ID')
+assert(/^[A-Za-z0-9_-]{4,64}$/.test(order) && !isAmbiguousChannel(order), 'Use a non-hex ASCII channel ID')
 const treasury = getAddress(input)
 const path = keccak256(stringToHex(order))
 const token = zeroAddress
@@ -53,14 +54,8 @@ async function view(name, args = [], options = {}) {
 
 async function channel(height, key) {
   const groups = await view('gettokensreceiveds', [treasury, tasks], { height, key })
-  assert.equal(groups.length, 1)
-  assert.equal(groups[0].accountinfos.length, 1)
-  const row = groups[0].accountinfos[0]
-  assert.equal(row.token, token)
-  assert.equal(row.path, path)
-  assert.equal(row.received, row.balance + row.paid_total)
-  assert.equal(row.received, groups[0].total_received)
-  return row
+  const [{ rows: [row] }] = readReceipts(tasks, groups, { isAddress })
+  return { ...row, account: getAddress(row.account) }
 }
 
 assert.equal(await client.getChainId(), CHAIN_ID)
@@ -97,7 +92,7 @@ if (blockNumber === snapshot.blockNumber) {
   assert.deepEqual(
     [snapshot.address, snapshot.balance, snapshot.paid, snapshot.received, snapshot.logAddress, snapshot.logTotal,
       snapshot.eventSwitch, snapshot.collectAuth, snapshot.feeExempt],
-    [address, row.balance, row.paid_total, row.received, logAddress, page.totalCount, eventSwitch, collectAuth, feeExempt],
+    [address, row.balance, row.paidTotal, row.received, logAddress, page.totalCount, eventSwitch, collectAuth, feeExempt],
   )
 }
 
@@ -118,7 +113,7 @@ if (values.previous !== undefined) {
 
 assert.equal((await client.getBlock({ blockNumber })).hash, block.hash, 'Snapshot block changed')
 console.log(JSON.stringify({
-  rpc: RPC, checkpoint, balanceWei: row.balance, paidTotalWei: row.paid_total, deltaWei,
+  rpc: RPC, checkpoint, balanceWei: row.balance, paidTotalWei: row.paidTotal, deltaWei,
   treasuryView: { eventSwitch, collectAuth, feeExempt, collectCount, paidCount },
   systeminfo: rates,
   history: { logAddress, offset, limit, ...page },

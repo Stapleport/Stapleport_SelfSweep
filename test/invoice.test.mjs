@@ -42,6 +42,15 @@ test('a channel with prior payments is unavailable even after a full sweep', () 
   }
 })
 
+test('new invoices reject ambiguous hex names while old invoices retain their byte paths', () => {
+  for (const id of ['0x1234', '0XaBc', '0x', ' 0Xab ']) {
+    assert.throws(() => createInvoice({ ...snapshot(), order: id }, '1', network), /ambiguous_channel/)
+  }
+  const old = { order: '0x1234', path: '0x56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432' }
+  const invoice = { ...snapshot(), ...network, ...old, expected: 5n }
+  assert.equal(updateInvoice(invoice, { ...snapshot(2n, 1n), ...old }, network).status, 'partial')
+})
+
 test('split payments survive a sweep, repeated reads, and a subsequent overpayment', () => {
   const initial = snapshot()
   const invoice = createInvoice(initial, '0.000000000000000005', network)

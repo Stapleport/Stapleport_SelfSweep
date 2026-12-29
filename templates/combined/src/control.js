@@ -2,6 +2,7 @@ import { getAddress, isAddress, keccak256, toBytes, zeroAddress } from 'viem'
 import { humanToRaw, loadConfig } from './config.js'
 import { orderToPath } from './lib/imputations.js'
 import { callView } from './lib/tx.js'
+import { readReceipts } from './portable/collect-kit/receipts.js'
 import { rpc } from './lib/rpc.js'
 import { dispatchLimits } from './limits.js'
 import { sweepPolicy } from './policy.js'
@@ -120,16 +121,19 @@ async function prepare(env, input, context) {
   requireThat(status.mode === input.mode && status.gasMode === input.gasMode, 'policy_mismatch')
   const { rpcUrl, imputations } = chain
   const paths = [path]
-  const [rows, pending, latest] = await Promise.all([
-    callView(rpcUrl, imputations, 'gettokensreceiveds', [treasury, [{ token, paths }]]),
+  const queries = [{ token, paths }]
+  const [result, pending, latest] = await Promise.all([
+    callView(rpcUrl, imputations, 'gettokensreceiveds', [treasury, queries]),
     rpc(rpcUrl, 'eth_getTransactionCount', [account, 'pending']),
     rpc(rpcUrl, 'eth_getTransactionCount', [account, 'latest']),
   ])
   requireThat(/^0x[0-9a-f]+$/i.test(pending) && pending === latest && BigInt(pending) <= BigInt(Number.MAX_SAFE_INTEGER), 'nonce_mismatch')
-  const row = rows?.[0]?.accountinfos?.[0]
-  requireThat(rows?.length === 1 && rows[0]?.accountinfos?.length === 1 &&
-    row?.path === path && row.token === token && row.account !== zeroAddress &&
-    row.received === row.balance + row.paid_total, 'balance_changed')
+  let row
+  try {
+    row = readReceipts(queries, result, { isAddress })[0].rows[0]
+  } catch {
+    throw new Problem('balance_changed')
+  }
   requireThat(row.balance > 0n && row.balance >= threshold, 'below_threshold')
   const group = {
     chainId, hub: imputations, treasury: cfg.treasury, token: token.toLowerCase(), paths, total: row.balance,
@@ -140,9 +144,9 @@ async function prepare(env, input, context) {
   if (quote.budget) requireThat(BigInt(quote.budget.nonce) === BigInt(pending), 'nonce_mismatch')
   const validUntil = input.validUntil ?? now() + lifetime
   const plan = {
-    chainId, hub: status.hub, token, treasury, path, account, decimals, address: row.account, mode: status.mode,
+    chainId, hub: status.hub, token, treasury, path, account, decimals, address: getAddress(row.account), mode: status.mode,
     gasMode: status.gasMode, dryRun: status.dryRun, nonce: BigInt(pending), balance: row.balance,
-    paid: row.paid_total, fee: quote.fee, net: quote.net, gas: quote.gas, gasPrice: quote.gasPrice, extraWei: quote.extraWei ?? 0n,
+    paid: row.paidTotal, fee: quote.fee, net: quote.net, gas: quote.gas, gasPrice: quote.gasPrice, extraWei: quote.extraWei ?? 0n,
     gasAdvance: quote.gasAdvance, minPayout: quote.minPayout, maxTokenIn: quote.maxTokenIn,
     minOut: quote.minOut, deadline: quote.deadline, logic: quote.logic, logAddress: quote.logAddress ?? null,
     router: quote.router ?? null, pair: quote.pair ?? null, validUntil,

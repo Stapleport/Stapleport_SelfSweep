@@ -1,7 +1,8 @@
 import {
   decodeFunctionResult, encodeEventTopics, encodeFunctionData, erc20Abi, getAddress, isAddress, maxUint256, toHex, zeroAddress,
 } from 'viem';
-import { isHash, logAbi, protocolFee, quantity } from '../../site/chain-read.js';
+import { isHash, logAbi, protocolFee, quantity } from '../../site/chain-values.js';
+import { readReceipts } from '../portable/collect-kit/receipts.js';
 import { rpc } from './rpc.js';
 import { ABI, encodeImputationall } from './tx.js';
 
@@ -74,14 +75,16 @@ async function readLedger(group, tag) {
 
 async function channelsAt(group, tag) {
   const { treasury, token, paths } = group;
-  const result = await view(group, tag, 'gettokensreceiveds', [treasury, [{ token, paths }]]);
-  const rows = result[0]?.accountinfos;
-  requireCheck(result.length === 1 && rows?.length === paths.length
-    && rows.every((row, i) => row.path === paths[i] && row.token === token && row.account !== zeroAddress
-      && row.received === row.balance + row.paid_total)
-    && new Set(rows.map(row => row.account)).size === rows.length
-    && rows.reduce((sum, row) => sum + row.received, 0n) === result[0].total_received,
-    'balance_changed', '通道、币种或累计收款数据不一致');
+  const queries = [{ token, paths }];
+  const result = await view(group, tag, 'gettokensreceiveds', [treasury, queries]);
+  let rows;
+  try {
+    rows = readReceipts(queries, result, { isAddress })[0].rows;
+  } catch {
+    throw new StandardError('balance_changed', '通道、币种或累计收款数据不一致');
+  }
+  requireCheck(new Set(rows.map(row => row.account)).size === rows.length,
+    'balance_changed', '通道收款地址重复');
   return rows;
 }
 
@@ -199,7 +202,7 @@ export async function verifyStandard(input) {
     if (past.logAddress !== current.logAddress || current.totalCount !== past.totalCount + 1n
       || (past.latest && current.latest.id <= past.latest.id)
       || !matchesRecord(group, current.latest, quantity(block.timestamp), before.rows)
-      || before.rows.some((row, i) => after[i].account !== row.account || after[i].paid_total - row.paid_total !== row.balance)
+      || before.rows.some((row, i) => after[i].account !== row.account || after[i].paidTotal - row.paidTotal !== row.balance)
       || !payoutMatches(group, receipt, before.net, end - start)) return review;
     await checkBlock(group, block);
     return { swept: total, paidOut: before.net, logId: current.latest.id };
