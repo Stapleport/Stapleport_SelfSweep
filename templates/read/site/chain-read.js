@@ -28,7 +28,7 @@ const makeTransport = (url, viaWorker) => http(url, {
   retryCount: 0,
   timeout: 12000,
   batch: { batchSize: 8 },
-  fetchOptions: { redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' },
+  fetchOptions: { redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer' },
 })({})
 
 export function fail(code, message, cause) {

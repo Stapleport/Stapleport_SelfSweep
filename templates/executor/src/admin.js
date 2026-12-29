@@ -28,7 +28,7 @@ export async function admin(request, signer, channel) {
       body = new Blob(chunks);
     }
     const response = await signer.fetch(new Request(origin + (channel ? '/internal/sweep-channel' : '/internal/sweep-admin'), {
-      method: request.method, body, redirect: 'error',
+      method: request.method, body, redirect: 'manual',
     }));
     return new Response(response.body, { status: response.status, headers });
   } catch {
