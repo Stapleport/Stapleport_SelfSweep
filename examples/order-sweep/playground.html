@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Order sweep lab · Two stores, one path</title>
+<style>
+:root{--ink:#162d32;--quiet:#496065;--green:#006553;--pale:#e5f6ee;--edge:#c9d6d5;--amber:#87460f;--sand:#fff0dc;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f5;color:var(--ink);font:16px/1.48 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header,footer{width:min(100% - 36px,970px);margin:auto}
+header,.row,.tools,nav,.choices,.stepper,.route,.label,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+header{padding:22px 0 16px;border-bottom:1px solid var(--edge)}
+.logo{display:flex;align-items:center;gap:9px;letter-spacing:-.03em;font-size:1.17rem;font-weight:770}
+nav{gap:20px;font-size:.9rem}
+a,summary{color:var(--green);font-weight:650;text-underline-offset:4px}
+a:hover,summary:hover{text-decoration-thickness:2px}
+section{padding-top:36px;scroll-margin-top:6px}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{line-height:1.16;letter-spacing:-.035em;text-wrap:balance}
+h1{font-size:clamp(2rem,4.6vw,3.05rem)}
+h2{font-size:clamp(1.7rem,3.6vw,2.23rem)}
+h3{font-size:1.18rem;margin-bottom:10px}
+p{max-width:78ch;color:var(--quiet)}
+.lead{margin:12px 0 18px;font-size:1.04rem}
+small,.small,summary{font-size:.88rem;color:var(--quiet)}
+.tag,.label{font:650 .79rem/1.4 var(--mono);text-transform:uppercase;letter-spacing:.075em}
+.tag{display:block;color:var(--green);margin-bottom:9px}
+.tag.sim{color:var(--amber)}
+.box{border:1px solid var(--edge);border-radius:15px;background:white;overflow:hidden;box-shadow:0 3px 4px #162d3204}
+.pad{padding:clamp(15px,3vw,25px)}
+button,input,select{font:inherit;min-height:43px;border:1px solid #afc1c1;border-radius:8px;max-width:100%;background:white;color:var(--ink);padding:8px 14px}
+button,summary,select{cursor:pointer}
+button{font-weight:660;line-height:1.27}
+button:hover:enabled,select:hover{border-color:var(--green);background:#f1faf6}
+button.primary,button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
+button.primary:hover:enabled,button[aria-pressed=true]:hover{background:#004e42}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #1566bd;outline-offset:3px}
+.choices{gap:4px}
+.choices button{min-width:4em}
+code,.math,.amt{font-family:var(--mono);overflow-wrap:anywhere}
+code{font-size:.94em}
+#lookup{color:var(--green);font-weight:700}
+.routes{display:grid;gap:8px;margin:18px 0}
+.route{display:grid;grid-template-columns:1fr minmax(100px,1.2fr) 1fr;gap:12px;padding:14px 20px;border:1px solid var(--edge);border-radius:10px;background:#fbfcfc}
+.route.selected{background:var(--pale);border-color:var(--green);box-shadow:inset 4px 0 0 var(--green)}
+.node{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:660}
+.amt{font-weight:700;font-size:1.6rem}
+.path{position:relative;text-align:center;font:600 .82rem/1.3 var(--mono);color:var(--quiet);isolation:isolate}
+.path:before,.path:after{content:"";position:absolute;right:2px;top:50%;z-index:-1}
+.path:before{left:0;border-top:2px dashed #a5b7b5}
+.path:after{width:7px;height:7px;border-top:2px solid #a5b7b5;border-right:2px solid #a5b7b5;transform:translateY(-40%) rotate(45deg)}
+.path span{background:#fbfcfc;padding:4px 8px}
+.selected .path span{background:var(--pale);color:var(--green)}
+.selected .path:before,.selected .path:after{border-color:var(--green);border-top-style:solid}
+.note{background:#f2f6f5;border-top:1px solid var(--edge);padding:16px clamp(15px,3vw,25px)}
+.note p{max-width:none}
+.note strong,.ok{color:var(--green)}
+details{border-bottom:1px solid var(--edge);padding:13px 0}
+summary{color:var(--green);width:fit-content}
+details p{margin:10px 0;max-width:86ch;font-size:.93rem}
+.steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.steps button{text-align:left;padding:10px;font-size:.9rem}
+.steps span{display:block;font:500 .78rem var(--mono);margin-bottom:6px}
+table{border-collapse:collapse;width:100%;margin:15px 0}
+th,td{text-align:right;border-bottom:1px solid var(--edge);padding:11px 7px}
+th:first-child,td:first-child{text-align:left}
+thead th{font-size:.85rem;color:var(--quiet);font-weight:550}
+tbody tr:last-child>*{border-bottom:0}
+td:nth-child(4){font-weight:730}
+.status{font-size:.93rem;font-weight:650}
+.warn{color:var(--amber)}
+.split{display:grid;grid-template-columns:1fr 1fr}
+.split>div{min-width:0}
+.split>div+div{border-left:1px solid var(--edge)}
+.split .tools{align-items:end;gap:10px}
+.split .tools label{flex:1;min-width:7em}
+label{color:var(--quiet);display:block;font-size:.9rem;font-weight:600}
+label select,label input{display:block;font-size:1rem;font-weight:500;margin-top:5px;min-width:0;width:100%;padding-left:9px;padding-right:6px}
+.actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.actions label{flex:1 0 95px}
+.actions button{flex:1 0 auto}
+.result{padding:13px 14px;border-radius:8px;background:var(--pale);margin:14px 0}
+.result.caution{background:var(--sand)}
+.math{font-size:1.17rem;font-weight:700;color:var(--ink)}
+.result p+p{margin-top:6px;font-size:.94rem}
+.inline{display:flex;gap:6px;align-items:center}
+.inline select{margin:0;width:auto}
+#event{margin:10px 0 0;font-size:.91rem;color:var(--green);font-weight:600}
+#error:not(:empty){margin-top:10px}
+footer{border-top:1px solid var(--edge);margin-top:30px;padding:20px 0 38px;font-size:.91rem}
+footer p{max-width:85ch}
+[hidden]{display:none!important}
+@media(max-width:745px){
+ .split{grid-template-columns:1fr}
+ .split>div+div{border:0;border-top:1px solid var(--edge)}
+ .steps{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .route{padding:12px;gap:6px;grid-template-columns:1fr minmax(68px,.85fr) 1fr}
+ .node{flex-direction:column;gap:1px;text-align:center}
+ .path span{padding:3px}
+ .lead{font-size:1rem}
+ .tools{gap:8px}
+ .steps button{padding:8px}
+}
+@media(max-width:510px){
+ main,header,footer{width:calc(100% - 24px)}
+ section{padding-top:25px}
+ nav{font-size:.86rem;gap:14px}
+ .box{border-radius:12px}
+ .pad,.note{padding:13px}
+ .route{font-size:.87rem;padding:10px 7px}
+ .path{font-size:.75rem}
+ th,td{padding:10px 2px;font-size:.89rem}
+ thead th{font-size:.76rem}
+ .status{font-size:.82rem}
+ .steps button{font-size:.8rem;padding:7px 5px}
+ .steps span{font-size:.7rem}
+ .actions button{font-size:.91rem;padding:8px}
+ .math{font-size:1.04rem}
+ .label{font-size:.74rem}
+ .small{font-size:.84rem}
+ button{padding:8px 10px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" fill="#006553" rx="8"/>
+      <path d="M6 9h3c6 0 5 7 10 7h6m-19 7h3c6 0 5-7 10-7m2-4 4 4-4 4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>Order sweep lab
+  </div>
+  <nav aria-label="Experiments"><a href="#stores">Two stores</a><a href="#orders">Split payments</a><a href="#blocks">Block reads</a></nav>
+</header>
+<noscript><p class="pad">Open this file in a browser with JavaScript enabled to use the offline controls.</p></noscript>
+<main>
+<section id="stores" aria-labelledby="store-title">
+  <span class="tag">01 &nbsp; Recorded test · Two stores</span>
+  <h1 id="store-title">Can a sweep redirect a payment?</h1>
+  <p class="lead">A sweep moves tokens from an order address to the store’s wallet, called its treasury. Both stores used the same path for <code>shared-order</code>. Switch the treasury and watch which address the contract looks up.</p>
+  <div class="box">
+    <div class="pad">
+      <div class="bar">
+        <div class="row">
+          <span class="label" id="treasury-label">Treasury</span>
+          <div class="choices" role="group" aria-labelledby="treasury-label">
+            <button id="pickT" aria-pressed="true">T</button>
+            <button id="pickX" aria-pressed="false">X</button>
+          </div>
+        </div>
+        <code id="lookup" aria-live="polite"></code>
+      </div>
+      <p class="small" style="margin-top:12px">Selected source &nbsp;<code id="address"></code></p>
+      <div class="routes" aria-label="Token balances">
+        <div id="laneT" class="route">
+          <div class="node">Address a <span id="sourceT" class="amt"></span></div>
+          <div class="path"><span id="pathT"></span></div>
+          <div class="node">Treasury T <span id="targetT" class="amt"></span></div>
+        </div>
+        <div id="laneX" class="route">
+          <div class="node">Address x <span id="sourceX" class="amt"></span></div>
+          <div class="path"><span id="pathX"></span></div>
+          <div class="node">Treasury X <span id="targetX" class="amt"></span></div>
+        </div>
+      </div>
+      <div class="bar">
+        <button id="replayX" class="primary">Replay the sweep to X</button>
+        <small id="executor"></small>
+      </div>
+    </div>
+    <div class="note" aria-live="polite">
+      <p id="twoStores"></p>
+    </div>
+  </div>
+  <details>
+    <summary>What changed across 10,000 order addresses?</summary>
+    <p>In this Collect deployment, the treasury and path both go into the CREATE2 salt. A separate read-only test used 10,000 paths at block 21 on a local Hardhat chain. All 10,000 addresses were distinct and every retry matched. Changing the treasury changed all 10,000 addresses.</p>
+    <p>A reverse pass checked the paths in descending order. The addresses matched and none had contract code. These were address lookups. The largest actual sweep here covered two orders.</p>
+  </details>
+</section>
+<section id="orders" aria-labelledby="order-title">
+  <span class="tag">02 &nbsp; Recorded test · One store</span>
+  <h2 id="order-title">Which order is paid in full?</h2>
+  <p class="lead">A and B each cost 49 test tokens. B pays first. Replay the first sweep, then add A’s final payment. Which number tells you how much the buyer paid?</p>
+  <div class="box">
+    <div class="pad">
+      <div class="steps" id="steps" role="group" aria-label="Replay a recorded step"></div>
+      <table aria-label="Recorded payment amounts in whole test tokens">
+        <thead><tr><th scope="col">Order</th><th scope="col">Balance</th><th scope="col">Swept</th><th scope="col">Paid</th><th scope="col">Due</th></tr></thead>
+        <tbody id="book"></tbody>
+      </table>
+      <div class="bar">
+        <div id="totals" class="small"></div>
+        <button id="next" class="primary"></button>
+      </div>
+    </div>
+    <div class="note" aria-live="polite"><p id="explain"></p></div>
+  </div>
+  <details>
+    <summary>Who signed and who paid for gas?</summary>
+    <p>The executor signed both sweeps. The treasury signed neither. The first sweep moved 30 from A and 49 from B through the hub to the treasury. The second moved 19 from A. The executor paid both network fees in the local chain’s native asset and received zero test tokens.</p>
+    <p>Both order addresses had zero native balance throughout. Neither had code before the first sweep. Both had code afterward. Here <code>collectLean(treasury, token, paths, 0, 0, 0)</code> requested no compensation from the proceeds. Payment accounting uses the gross swept amount even when a different mode pays the treasury less.</p>
+  </details>
+</section>
+<section id="blocks" aria-labelledby="block-title">
+  <span class="tag sim">03 &nbsp; Editable simulation · Whole tokens</span>
+  <h2 id="block-title">How can a payment of 30 look like 60?</h2>
+  <p class="lead">The model starts with the five events above. Each action adds one simulated block. Read the balance before a sweep and the gross total afterward, then pin both reads to one block.</p>
+  <div class="box">
+    <div class="pad">
+      <div class="bar">
+        <h3>Try your own payments</h3>
+        <div class="row"><button id="blank">Start empty</button><button id="reset">Load example</button></div>
+      </div>
+      <div class="actions">
+        <label>Order<select id="order"><option>A</option><option>B</option></select></label>
+        <label>Amount<input id="amount" value="19" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="error"></label>
+        <button id="pay" class="primary">Pay A</button>
+        <button id="sweep">Sweep A</button>
+        <button id="both">Sweep both</button>
+      </div>
+      <p id="error" class="warn" role="alert"></p>
+      <p id="event" role="status"></p>
+      <table aria-label="Simulation at the latest block">
+        <thead><tr><th scope="col">Order</th><th scope="col">Balance</th><th scope="col">Swept</th><th scope="col">Paid</th><th scope="col">Due</th></tr></thead>
+        <tbody id="model"></tbody>
+      </table>
+      <p class="small">The model uses whole numbers, one token type and a zero baseline. Each order costs 49. Both checks below follow the selected order.</p>
+    </div>
+    <div class="split note" style="padding:0">
+      <div class="pad">
+        <h3 id="readTitle">Read order A</h3>
+        <div class="tools">
+          <label>Balance at<select id="balance"></select></label>
+          <label>Gross swept by<select id="gross"></select></label>
+        </div>
+        <div id="calculation" class="result" aria-live="polite">
+          <p id="sum" class="math"></p>
+          <p id="why"></p>
+        </div>
+        <div class="tools">
+          <button id="pin">Use one block</button>
+          <button id="mix">Straddle a sweep</button>
+        </div>
+      </div>
+      <div class="pad">
+        <h3 id="expiryTitle">Check A at expiry</h3>
+        <div class="tools">
+          <label>Last eligible block<select id="cutoff"></select></label>
+          <label>Historical state<select id="evidence"><option value="yes">Confirmed</option><option value="pending">Unconfirmed</option><option value="missing">Unavailable</option></select></label>
+        </div>
+        <div class="result" id="outcome" aria-live="polite">
+          <p id="check" class="math"></p>
+          <p id="reason"></p>
+        </div>
+        <p class="small">Try blocks 3 and 4 in the example. New actions move the cutoff forward until you select a block.</p>
+      </div>
+    </div>
+  </div>
+  <details>
+    <summary>How do I reconcile a real order?</summary>
+    <p>Before displaying the payment code, save the amount already received for the same chain, token contract and channel. At a single block, add the current balance to the cumulative gross swept and subtract that saved baseline. Use integer token base units.</p>
+    <p>For an expired order, use the last block before the deadline and wait for the required confirmations. This example requires exactly 49 by then. Late, excess or unverifiable payments need review. A sweep receipt alone cannot establish that the buyer paid in full.</p>
+  </details>
+</section>
+</main>
+<footer>
+  <p>Offline lab for the Stapleport Collect experiment. The first two sections replay separate local Hardhat tests on chain 31337 with a mock ERC-20 token. Recorded blocks come from two-treasuries.json and two-orders.json. The block numbers in section 3 belong only to the model. All addresses are test fixtures. Never send funds to them. All controls run in this browser. No wallet, network requests or transactions.</p>
+</footer>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const show = (id, value) => { byId(id).textContent = value; };
+const click = (id, action) => { byId(id).onclick = action; };
+const stores = {
+  "before": {
+    "block": 23,
+    "executorTokenBalance": 0,
+    "T": {
+      "orderBalance": 49,
+      "treasuryBalance": 0
+    },
+    "X": {
+      "orderBalance": 7,
+      "treasuryBalance": 0
+    }
+  },
+  "after": {
+    "block": 24,
+    "executorTokenBalance": 0,
+    "T": {
+      "orderBalance": 49,
+      "treasuryBalance": 0
+    },
+    "X": {
+      "orderBalance": 0,
+      "treasuryBalance": 7
+    }
+  }
+};
+const sources = {
+  "T": "0xa87b8f83f91bee15f4db83e9dcd58a5b695856e7",
+  "X": "0x35cbcdd1355f79340f4a9a2d843f23becc3cd36d"
+};
+const recorded = [
+  {"block": 21, "balancesAB": [0, 0], "alreadySweptAB": [0, 0], "grossReceivedAB": [0, 0], "treasury": 0, "executor": 0},
+  {"block": 22, "balancesAB": [0, 49], "alreadySweptAB": [0, 0], "grossReceivedAB": [0, 49], "treasury": 0, "executor": 0},
+  {"block": 23, "balancesAB": [30, 49], "alreadySweptAB": [0, 0], "grossReceivedAB": [30, 49], "treasury": 0, "executor": 0},
+  {"block": 24, "balancesAB": [0, 0], "alreadySweptAB": [30, 49], "grossReceivedAB": [30, 49], "treasury": 79, "executor": 0},
+  {"block": 25, "balancesAB": [19, 0], "alreadySweptAB": [30, 49], "grossReceivedAB": [49, 49], "treasury": 79, "executor": 0},
+  {"block": 26, "balancesAB": [0, 0], "alreadySweptAB": [49, 49], "grossReceivedAB": [49, 49], "treasury": 98, "executor": 0}
+];
+let afterX = false;
+
+function pick(store) {
+  const data = afterX ? stores.after : stores.before;
+  for (const name of ["T", "X"]) {
+    const active = name === store;
+    byId("pick"+name).setAttribute("aria-pressed", active);
+    byId("lane"+name).classList.toggle("selected", active);
+    show("source"+name, data[name].orderBalance);
+    show("target"+name, data[name].treasuryBalance);
+    show("path"+name, active ? "selected" : "idle");
+  }
+  show("lookup", "getwalletadd(" + store + ", path) → " + (store === "T" ? "a" : "x"));
+  show("address",sources[store]);
+  show("executor", "Block " + data.block + " · Executor received " + data.executorTokenBalance + " tokens");
+  show("replayX", afterX ? "Rewind to before the sweep" : "Replay the sweep to X");
+  const lookup = store === "T" ? "T selects a, where the 49 tokens sit." : "X selects x. It cannot pull the 49 from a.";
+  show("twoStores", lookup + (afterX
+    ? " In the recorded sweep, x sent 7 through the hub to X. All 49 stayed in a."
+    : " Switching the treasury also changes the source address. The test ran one sweep, to X."));
+}
+for (const name of ["T","X"]) click("pick"+name, () => pick(name));
+click("replayX", () => { afterX = !afterX; pick(afterX ? "X" : "T"); });
+pick("T");
+
+function ledger(id, state) {
+  const table = byId(id);
+  table.replaceChildren();
+  state.balancesAB.forEach((balance, i) => {
+    const paid = state.grossReceivedAB[i];
+    const row = table.insertRow();
+    const head = document.createElement("th");
+    head.scope = "row";
+    head.textContent = "AB"[i];
+    row.append(head);
+    for (const value of [balance, state.alreadySweptAB[i], paid]) row.insertCell().textContent = value;
+    const due = row.insertCell();
+    due.textContent = paid > 49 ? "Over " + (paid-49) : paid === 49 ? "Paid" : 49-paid;
+    due.className = "status " + (paid === 49 ? "ok" : "warn");
+  });
+}
+
+const labels = ["Start", "B pays 49", "A pays 30", "Sweep A + B", "A adds 19", "Sweep A"];
+const notes = [
+  "Two separate addresses, one treasury. Both orders begin with zero balances and zero prior receipts.",
+  "B has paid the full 49 even though the treasury has received nothing yet.",
+  "A still owes 19. Sweeping the two balances together will move 79 to the treasury.",
+  "Both balances are zero. B has paid 49 and A has paid just 30. One sweep receipt covers both orders.",
+  "The 19 at A plus the 30 already swept make 49. Both orders are now paid in full.",
+  "The treasury received 98 in two sweeps. The second sweep changed A’s balance, while A’s total paid stayed at 49."
+];
+let step = 2;
+function replay(index) {
+  step = index;
+  const state = recorded[index];
+  [...byId("steps").children].forEach((button,i) => button.setAttribute("aria-pressed", i === step));
+  ledger("book", state);
+  show("totals", "Treasury received " + state.treasury + " · Executor received " + state.executor);
+  show("explain", notes[step]);
+  show("next", step === recorded.length-1 ? "Replay from start" : "Next · " + labels[step+1]);
+}
+labels.forEach((label,i) => {
+  const button = document.createElement("button");
+  const number = document.createElement("span");
+  number.textContent = "Block " + recorded[i].block;
+  button.append(number,label);
+  button.onclick = () => replay(i);
+  byId("steps").append(button);
+});
+click("next", () => replay((step+1) % recorded.length));
+replay(step);
+
+let blocks, lockedCutoff;
+const selected = () => byId("order").selectedIndex;
+const latest = () => blocks[blocks.length-1];
+function addBlock(name, payment, sweep) {
+  const previous = latest();
+  const balancesAB = [...previous.balancesAB];
+  const alreadySweptAB = [...previous.alreadySweptAB];
+  if (payment) balancesAB[selected()] += payment;
+  for (const i of sweep) {
+    alreadySweptAB[i] += balancesAB[i];
+    balancesAB[i] = 0;
+  }
+  const grossReceivedAB = balancesAB.map((value,i) => value + alreadySweptAB[i]);
+  blocks.push({name, balancesAB, alreadySweptAB, grossReceivedAB});
+}
+
+function compare() {
+  const i = selected();
+  const b = byId("balance").selectedIndex;
+  const g = byId("gross").selectedIndex;
+  const balance = blocks[b].balancesAB[i];
+  const swept = blocks[g].alreadySweptAB[i];
+  const paid = balance+swept;
+  const actual = blocks[g].grossReceivedAB[i];
+  byId("calculation").classList.toggle("caution", b !== g);
+  show("sum", balance + " + " + swept + " − 0 = " + paid);
+  show("why", b === g ? "Same block. Order " + "AB"[i] + " had received " + actual + " by block " + g + "."
+    : "Mixed blocks. Discard this sum. At block " + g + " the buyer had paid " + actual + ". " +
+      (paid > actual ? "The sum overstates it by " + (paid-actual) + "." : paid < actual ? "The sum misses " + (actual-paid) + "." : "The amounts happen to agree."));
+  byId("pin").disabled = b === g;
+}
+
+function expiry() {
+  const c = byId("cutoff").selectedIndex;
+  const received = blocks[c].grossReceivedAB[selected()];
+  const late = latest().grossReceivedAB[selected()] - received;
+  const evidence = byId("evidence").value;
+  const ready = evidence === "yes" && received === 49 && !late;
+  byId("outcome").classList.toggle("caution", !ready);
+  if (evidence === "missing") {
+    show("check","Manual review");
+    show("reason","The cutoff state is unavailable. Today’s balance cannot establish when a payment arrived.");
+    return;
+  }
+  show("check",received + " of 49 at block " + c);
+  let decision;
+  if (evidence === "pending") decision = "Wait for the cutoff block to reach the required confirmations.";
+  else if (late) decision = "Manual review. Another " + late + " arrived after the cutoff.";
+  else if (received > 49) decision = "Manual review. The buyer overpaid by " + (received-49) + ".";
+  else if (received < 49) decision = "Hold the order. It was short by " + (49-received) + " at expiry.";
+  else decision = "Eligible for fulfillment. The confirmed amount exactly matches the price.";
+  show("reason",decision);
+}
+
+function sweepBlock() {
+  const i = selected();
+  const current = byId("gross").selectedIndex;
+  if (current > 0 && current < blocks.length && blocks[current].alreadySweptAB[i] > blocks[current-1].alreadySweptAB[i]) return current;
+  for (let b = blocks.length-1; b > 0; b--) {
+    if (blocks[b].alreadySweptAB[i] > blocks[b-1].alreadySweptAB[i]) return b;
+  }
+  return 0;
+}
+
+function sync(b,g,c) {
+  const i = selected();
+  const order = "AB"[i];
+  const state = latest();
+  show("error","");
+  show("event","Block " + (blocks.length-1) + " · " + state.name + " · Treasury received " + (state.alreadySweptAB[0]+state.alreadySweptAB[1]));
+  show("pay","Pay " + order);
+  show("sweep","Sweep " + order);
+  show("readTitle","Read order " + order);
+  show("expiryTitle","Check " + order + " at expiry");
+  ledger("model", state);
+  byId("sweep").disabled = !state.balancesAB[i];
+  byId("both").disabled = !state.balancesAB.some(Boolean);
+  byId("mix").disabled = !sweepBlock();
+  for (const [id,index] of [["balance",b],["gross",g],["cutoff",c]]) {
+    const menu = byId(id);
+    menu.replaceChildren(...blocks.map((block,k) => new Option(k + " · " + block.name, k)));
+    menu.selectedIndex = index;
+  }
+  compare();
+  expiry();
+}
+function load(example) {
+  lockedCutoff = false;
+  blocks = [{ name:"Start", balancesAB:[0,0], alreadySweptAB:[0,0], grossReceivedAB:[0,0] }];
+  if (example) {
+    byId("order").value = "B";
+    addBlock(labels[1],49,[]);
+    byId("order").value = "A";
+    addBlock(labels[2],30,[]);
+    addBlock(labels[3],0,[0,1]);
+    addBlock(labels[4],19,[]);
+    addBlock(labels[5],0,[0]);
+  }
+  byId("order").value = "A";
+  byId("amount").value = example ? 19 : 30;
+  byId("evidence").value = "yes";
+  sync(...(example ? [2,3,3] : [0,0,0]));
+}
+function action(kind) {
+  const order = byId("order").value;
+  const payment = kind === "pay";
+  const amount = byId("amount").value.trim();
+  if (payment && !/^[1-9][0-9]{0,3}$/.test(amount)) {
+    show("error", "Enter a whole number from 1 to 9999.");
+    byId("amount").focus();
+    return;
+  }
+  const block = blocks.length;
+  const name = payment ? order + " pays " + amount : "Sweep " + (kind === "both" ? "A + B" : order);
+  addBlock(name, payment ? Number(amount) : 0, payment ? [] : kind === "both" ? [0,1] : [selected()]);
+  sync(block,block,lockedCutoff ? byId("cutoff").selectedIndex : block);
+}
+for (const id of ["pay","sweep","both"]) click(id, () => action(id));
+for (const id of ["balance","gross"]) byId(id).onchange = compare;
+byId("evidence").onchange = expiry;
+byId("cutoff").onchange = () => { lockedCutoff = true; expiry(); };
+byId("order").onchange = () => sync(...["balance","gross","cutoff"].map(id => byId(id).selectedIndex));
+click("mix", () => {
+  const block = sweepBlock();
+  byId("balance").selectedIndex = block-1;
+  byId("gross").selectedIndex = block;
+  compare();
+});
+click("pin", () => { byId("balance").selectedIndex = byId("gross").selectedIndex; compare(); });
+click("reset", () => load(true));
+click("blank", () => load(false));
+load(true);
+</script>
+</body>
+</html>

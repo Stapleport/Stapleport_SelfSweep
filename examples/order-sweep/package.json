@@ -1,0 +1,21 @@
+{
+  "name": "order-sweep-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "npm run test:lab && npm run test:abi",
+    "test:lab": "node lab.mjs",
+    "test:abi": "node abi/replay.mjs && node --test abi/replay.test.mjs"
+  },
+  "devDependencies": {
+    "@nomicfoundation/edr": "0.12.1",
+    "@openzeppelin/contracts": "5.4.0",
+    "ethers": "6.18.0",
+    "solc": "0.8.30"
+  }
+}

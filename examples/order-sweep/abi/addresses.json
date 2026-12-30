@@ -1,0 +1,30 @@
+{
+  "hub": "0x3Aa5ebB10DC797CAC828524e59A333d0A371443c",
+  "blockNumber": 21,
+  "count": 10000,
+  "first": "ca9f23e56e04adda8d185631b125fc398486fad66a2a240d6a740cca94323e11",
+  "retry": "ca9f23e56e04adda8d185631b125fc398486fad66a2a240d6a740cca94323e11",
+  "other": "e01f163e0f3fd7d0e58c6d9127859bda7da3e1bf8405e7adc962d267c3acfb03",
+  "samples": [
+    {
+      "channel": "demo-invoice-1001",
+      "first": "0x7d794b0f137ded104ea1eb590b7bef7a0050cf92",
+      "other": "0x294072fb6ff9a457a034e15c67554111f54f72af"
+    },
+    {
+      "channel": "demo-invoice-1002",
+      "first": "0x3827a125bc74cab50c225cc2d174c092fd764bf7",
+      "other": "0xf3784ba4ebd77356de48590a49d3164b346e6829"
+    },
+    {
+      "channel": "demo-invoice-11000",
+      "first": "0x617c6c8dc00085ebbaeaaba07531a71251c2e6a3",
+      "other": "0x0fff4c8496adfd1c74f7b4802bb7395a369df863"
+    }
+  ],
+  "reverse": {
+    "distinct": 10000,
+    "emptyCode": 10000,
+    "ascendingDigest": "ca9f23e56e04adda8d185631b125fc398486fad66a2a240d6a740cca94323e11"
+  }
+}
