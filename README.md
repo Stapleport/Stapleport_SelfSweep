@@ -20,6 +20,14 @@ The button deploys the browser app and its read-only gateway as **one Worker, on
 4. **Check receipt.** Save the payment hash. The page polls every four seconds for finality after wallet submission. You can also update manually. If the outcome is unclear, check the original hash before paying again.
 5. **Sweep and reconcile.** The default is a wallet-signed **Standard** sweep with contract records. Check the Hub, treasury, net proceeds and fees before signing this second transaction. An independent signer can request 1 USDSP separately for gas. Look up records by treasury alone. For **Lean**, check the `LeanCollect` receipt instead.
 
+**Returning to a wallet payment.** Open the same site, network, asset and payment address in the same browser profile. The page checks `localStorage` across tabs and after reopening. Before sending, it saves the payer, amount and a temporary request ID. A valid transaction hash replaces the ID for receipt checks. Older `sessionStorage` entries move over only after a verified write. The page never resends automatically.
+
+If an older tab has a different payment for the same address, the page saves it separately under the same key with `#` and the transaction hash or temporary request ID appended. Reopen the page to check the main payment first, then each remaining payment. Clearing one reminder leaves the others intact.
+
+Without a hash, check pending wallet requests, wallet activity and the received amount. Rejection, a failed preflight or a verified final receipt clears the matching reminder. If a reopened payment remains unresolved, unlock it only after checking the original transaction.
+
+Tabs use Web Locks and a short-lived IndexedDB lock to prevent duplicate requests and unlocking during signing. IndexedDB holds only the lock. When the browser restricts these APIs, tabs rely on messages and the shared reminder, so simultaneous clicks may still conflict. If payment storage fails, the current page warns you and keeps a reminder in memory. Check your wallet before switching tabs or closing the page.
+
 **Try a token reimbursement.** Pay a new TUSDT channel from a funded wallet. Select a private executor with Lean reimbursement and set both the native amount cap and share cap. [Deploy your executor](docs/executor.md), then [connect on the same origin or at a custom URL](docs/control.md). Preview the sale amount, treasury proceeds and native reimbursement. The signer needs gas upfront.
 
 Need two separate incoming transaction hashes and a test withdrawal? Start with [the standalone testnet procedure](docs/testnet.md). It works without SelfSweep or an API account.
@@ -90,6 +98,14 @@ SelfSweep v0.4.0 与 [Collect 快速收款](https://collect.stapleport.com/#/ser
 4. **核对到账**。保存付款哈希。钱包提交后页面每 4 秒轮询最终确认，也可手动更新。结果不明时先核对钱包记录与原哈希，避免重复付款。
 5. **归集**。默认用钱包另签一笔普通归集，核对国库实收。只填国库地址即可单独查询归集流水。独立执行钱包可另领 1 USDSP 付 Gas。
 
+**重开钱包付款页**。在同一浏览器配置中打开原站点，选回原网络、币种和收款地址。页面通过 `localStorage` 在标签页间共享待核记录，关闭后重开也能恢复。发送前保存付款账户、金额和临时请求编号，拿到有效交易哈希后用它替换编号，以便核对回执。旧版 `sessionStorage` 记录在写入新位置并读回核对后才移除。页面不会自动重发。
+
+旧标签页若有同一地址的另一笔付款，页面会在原存储键后追加 `#` 和交易哈希或临时请求编号，单独保存。重开后先核对主记录，再逐笔核对其余付款。清除一笔提醒不会影响其他付款。
+
+没有哈希时，请检查钱包中的待处理请求、交易记录和到账金额。拒签、预检失败或核实最终回执后，页面会清除对应提醒。重开后仍无法核实时，请先核对原交易，再手动解除锁定。
+
+标签页通过 Web Locks 和 IndexedDB 短期锁防止重复发送和签名期间误解锁。IndexedDB 只保存锁。浏览器限制这些接口时，标签页依靠消息和共享记录协调，同时点击仍可能冲突。付款记录读写故障时，页面会提示并在当前页保留内存记录，请先核对钱包再换页或关闭。
+
 - **订单型**。每单使用新编号，按已最终确认的累计收款判断待付、部分支付、付清或超付。业务端保存订单和发货状态。
 - **流水型**。同一国库与编号可重复查询通道。普通归集配合合约存储模式，直接读 `getUserLogs`。精简归集省去普通流水写入，查交易回执中的 `LeanCollect`。
 - **逐笔核账**。一次归集可能覆盖多笔转入。需要原始交易哈希时，另按链上入金凭证去重。[SP 两笔入金、重复核对和一笔转出](docs/testnet.md) 可独立运行。
@@ -113,6 +129,10 @@ SelfSweep v0.4.0 与 [Collect 快速收款](https://collect.stapleport.com/#/ser
 The code in [site/quick](site/quick) is the Collect quick flow. [Standalone.jsx](site/Standalone.jsx) connects it to a browser wallet and the optional same-origin read gateway. The snapshot is committed here, so installation and deployment need no other repository.
 
 `site/quick` 保存 Collect 自托管快速体验的同源代码。独立版只适配导航、钱包、网络和托管入口，部署不用拉取其他仓库。改公共流程的维护者可用 `pnpm run sync:quick /path/to/quick` 更新明确列出的组件与样式。部署和安装均不执行同步。
+
+Maintainers can verify [the payment lock](site/payment-lock.js) against Web Kit with `node scripts/lib/sync-payment-lock.mjs --check` from the full workspace root. Omit `--check` to update the copy.
+
+维护者可在总库根目录运行 `node scripts/lib/sync-payment-lock.mjs --check`，核对[付款锁](site/payment-lock.js)与 Web Kit 是否一致。去掉 `--check` 可更新副本。
 
 The [local Collect Kit](src/portable/collect-kit/receipts.js) validates each path, asset, account and receipt total. The monitor records a baseline on its first read and reports later increases. A fixed invoice compares the increase with the amount due. Keep the exact original channel or stored path for lookups. Choose a distinct ID such as `invoice-1234` for new orders because `0x1234` can mean text or bytes.
 

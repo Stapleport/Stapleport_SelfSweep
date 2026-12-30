@@ -10,9 +10,21 @@ import { availableAssets } from './networks.js'
 const sending = new Set()
 const pending = new Map()
 const transferTopic = toEventSelector('Transfer(address,address,uint256)')
-const validHash = value => isHash(value) && value !== zeroHash
 const validAmount = value => typeof value === 'bigint' && value > 0n && value <= maxUint256
 const paymentKey = (network, target) => [network.chainId, network.token, target].join(':')
+
+function normalizedHash(value) {
+  if (!isHash(value)) return null
+  const hash = value.toLowerCase()
+  return hash === zeroHash ? null : hash
+}
+
+export function releasePayment(network, { target, account, amount, hash }) {
+  const key = paymentKey(network, target)
+  const current = pending.get(key)
+  if (current && current.hash === normalizedHash(hash) && current.amount === amount &&
+      isAddressEqual(current.account, account)) pending.delete(key)
+}
 
 export function parsePayment(text, network) {
   const decimals = network?.decimals
@@ -32,7 +44,7 @@ function channelFor(network, snapshot) {
   }
   if (channel.treasury === '0x1111111111111111111111111111111111111111' ||
       channel.path !== snapshot.path || target === channel.treasury || target === market.hub || target === market.token ||
-      typeof snapshot.blockNumber !== 'bigint' || snapshot.blockNumber < 0n || !validHash(snapshot.blockHash) ||
+      typeof snapshot.blockNumber !== 'bigint' || snapshot.blockNumber < 0n || !normalizedHash(snapshot.blockHash) ||
       ['balance', 'paid', 'received'].some(key => snapshot[key] !== 0n && !validAmount(snapshot[key])) ||
       snapshot.balance + snapshot.paid !== snapshot.received) {
     fail('invalid-snapshot', 'Read the current channel for your own treasury before paying.')
@@ -91,11 +103,12 @@ async function preflight(session, provider, tx, amount) {
 
 async function submit(provider, tx, chainId) {
   try {
-    const hash = await wallet(provider, 'eth_sendTransaction', [{ ...tx, chainId: toHex(chainId) }])
-    if (validHash(hash)) return hash
+    const hash = normalizedHash(await wallet(provider, 'eth_sendTransaction', [{ ...tx, chainId: toHex(chainId) }]))
+    if (hash) return hash
   } catch (error) {
     const cause = error.cause
-    const hash = [cause?.transactionHash, cause?.hash, cause?.data?.transactionHash, cause?.receipt?.transactionHash].find(validHash)
+    const hash = [cause?.transactionHash, cause?.hash, cause?.data?.transactionHash, cause?.receipt?.transactionHash]
+      .map(normalizedHash).find(Boolean)
     if (hash) return hash
     if (error.code === 'insufficient-funds') insufficient(error)
     if (error.code !== 'wallet-failed') throw error
@@ -143,7 +156,8 @@ function tokenReceived(receipt, token, { hash, account, target, amount }) {
   let matched = false
   for (const log of receipt.logs) {
     if (!isAddressEqual(log.address, token) || log.topics[0] !== transferTopic) continue
-    if (log.removed || log.transactionHash !== hash || log.blockHash !== receipt.blockHash) return false
+    if (log.removed || normalizedHash(log.transactionHash) !== hash ||
+        normalizedHash(log.blockHash) !== normalizedHash(receipt.blockHash)) return false
     const { args } = decodeEventLog({ abi: erc20Abi, topics: log.topics, data: log.data, strict: true })
     if (isAddressEqual(args.to, target)) {
       net += args.value
@@ -158,28 +172,30 @@ export async function checkPayment(session, snapshot, payment) {
   try {
     const { network } = session
     const { target } = channelFor(network, snapshot)
-    const { hash, amount } = payment
+    const hash = normalizedHash(payment.hash)
+    const { amount } = payment
     const account = addressOf(payment.account, 'wallet')
-    if (!validHash(hash) || !validAmount(amount) || target !== payment.target || account === target) return 'unknown'
+    if (!hash || !validAmount(amount) || target !== payment.target || account === target) return 'unknown'
     const receipt = await session.rpc('eth_getTransactionReceipt', [hash])
     if (receipt === null) return 'pending'
     const height = quantity(receipt.blockNumber)
     if (height > snapshot.blockNumber) return 'pending'
-    if (receipt.transactionHash !== hash || !validHash(receipt.blockHash) ||
-        (height === snapshot.blockNumber && receipt.blockHash !== snapshot.blockHash)) return 'unknown'
+    const blockHash = normalizedHash(receipt.blockHash)
+    if (normalizedHash(receipt.transactionHash) !== hash || !blockHash ||
+        (height === snapshot.blockNumber && blockHash !== normalizedHash(snapshot.blockHash))) return 'unknown'
     const block = await session.blockAt(height, true)
     const tx = block.transactions?.[quantity(receipt.transactionIndex)]
     const expected = paymentTx(network, payment)
-    if (block.blockHash !== receipt.blockHash || tx?.hash !== hash || tx.blockHash !== block.blockHash ||
+    if (normalizedHash(block.blockHash) !== blockHash || normalizedHash(tx?.hash) !== hash ||
+        normalizedHash(tx.blockHash) !== blockHash ||
         quantity(tx.chainId) !== BigInt(network.chainId) || quantity(tx.value) !== quantity(expected.value) ||
         !isAddressEqual(tx.from, account) || !isAddressEqual(receipt.from, account) ||
         !isAddressEqual(tx.to, expected.to) || !isAddressEqual(receipt.to, expected.to) ||
         tx.input !== (expected.data ?? '0x')) return 'unknown'
     if (receipt.status !== '0x0' && receipt.status !== '0x1') return 'unknown'
     const success = receipt.status === '0x1'
-    if (success && expected.data && !tokenReceived(receipt, network.token, payment)) return 'unknown'
-    const key = paymentKey(network, target)
-    if (pending.get(key)?.hash === hash) pending.delete(key)
+    if (success && expected.data && !tokenReceived(receipt, network.token, { ...payment, hash })) return 'unknown'
+    releasePayment(network, payment)
     return success ? 'confirmed' : 'reverted'
   } catch {
     return 'unknown'
