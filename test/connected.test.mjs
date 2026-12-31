@@ -166,7 +166,7 @@ test('POSTs use only the binding, a fixed internal URL, JSON and the token, with
     const [internal] = fetch.mock.calls[0].arguments
     assert.equal(internal.url, 'https://collect-sweep-private.invalid/internal/executor/' + action)
     assert.equal(internal.method, 'POST')
-    assert.equal(internal.redirect, 'error')
+    assert.equal(internal.redirect, 'manual')
     assert.deepEqual(Object.fromEntries(internal.headers), { authorization: auth, 'content-type': 'application/json' })
     assert.deepEqual(await internal.json(), args)
     assert.equal(response.headers.get('x-internal'), null)

@@ -133,7 +133,7 @@ function testnet(t, overrides = {}) {
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://rpc-test.stapleport.com/')
     assert.equal(options.credentials, 'omit')
-    assert.equal(options.redirect, 'error')
+    assert.equal(options.redirect, 'manual')
     assert.equal(options.body.includes(order), false)
     const batch = JSON.parse(options.body)
     return Response.json(batch.map(call => {

@@ -189,7 +189,7 @@ export async function readRpc(request, network = defaultNetwork) {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
-      redirect: 'error',
+      redirect: 'manual',
       credentials: 'omit',
       signal: controller.signal,
     })

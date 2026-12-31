@@ -91,7 +91,7 @@ function offline(t, state = {}) {
     const market = endpoints.get(target.href)
     assert.ok(market)
     assert.equal(init.method, 'POST')
-    assert.equal(init.redirect, 'error')
+    assert.equal(init.redirect, 'manual')
     assert.equal(init.credentials, 'omit')
     const body = JSON.parse(init.body)
     const batch = Array.isArray(body)

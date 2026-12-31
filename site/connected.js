@@ -81,7 +81,7 @@ async function relay(request, env, url, action) {
   const unavailable = () => fail(502, action === 'submit' ? 'executor-unknown' : 'executor-unavailable')
   try {
     const upstream = await env.SELF_SWEEP.fetch(new Request('https://collect-sweep-private.invalid/internal/executor/' + action, {
-      method: 'POST', redirect: 'error', headers: { authorization, 'content-type': 'application/json' }, body,
+      method: 'POST', redirect: 'manual', headers: { authorization, 'content-type': 'application/json' }, body,
     }))
     if (upstream.redirected || (upstream.status >= 300 && upstream.status < 400) || !json(upstream)) {
       upstream.body?.cancel().catch(() => {})

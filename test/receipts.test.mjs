@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { decodeFunctionData, encodeFunctionResult, getAddress, toHex, zeroAddress } from 'viem'
 import { channelInput, createReader, hubAbi } from '../site/chain-read.js'
-import { collectRead } from '../templates/read/site/collect-reads.js'
+import { collectRead } from '../site/collect-reads.js'
 import { testnet } from '../site/networks.js'
 import { monitorChain } from '../src/monitor.js'
 

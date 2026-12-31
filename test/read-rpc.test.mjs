@@ -99,7 +99,7 @@ test('accepts omitted params, viem batches and JSON string IDs without forwardin
   const [endpoint, request] = fetch.mock.calls[1].arguments
   assert.equal(endpoint, RPC)
   assert.equal(request.method, 'POST')
-  assert.equal(request.redirect, 'error')
+  assert.equal(request.redirect, 'manual')
   assert.equal(request.credentials, 'omit')
   assert.deepEqual(request.headers, { 'content-type': 'application/json' })
   assert.deepEqual(JSON.parse(request.body), calls)

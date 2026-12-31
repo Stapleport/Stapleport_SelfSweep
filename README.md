@@ -12,6 +12,10 @@ SelfSweep v0.4.0 is generated from the same source as [Collect Quick](https://co
 
 The button deploys the browser app and its read-only gateway as **one Worker, on one origin**. No private key, API key, database, KV namespace or scheduled task is required. The default is Stapleport Testnet, chain `78756`. Select and confirm a mainnet explicitly. Before signing a real payment, review the network, payer, destination, treasury, asset, amount and network fee.
 
+**Connecting the Collect web app?** Use the [Collect deployment guide](docs/collect.md) to deploy reads and scheduled sweeps together or separately. The button above only deploys the standalone demo.
+
+**接入 Collect 自托管板块**请按[部署说明](docs/collect.md)操作。默认查询和执行共用一个网址，也可拆分部署。上面的按钮仅部署独立演示站。
+
 ## Try it on testnet
 
 1. **Set the treasury.** For a one-wallet walkthrough on testnet `78756`, connect a test wallet and use its address as the treasury. You can also enter a different treasury. The [faucet](https://faucet.stapleport.com/app/?chainId=78756) sends **1 USDSP** or **1,000 TUSDT** to the treasury, subject to limits. This only funds that address. A different payer needs its own funds.
