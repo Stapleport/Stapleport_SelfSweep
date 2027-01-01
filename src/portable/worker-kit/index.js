@@ -153,5 +153,16 @@ export function receiptStatus(receipt) {
   }
 }
 
+const enc = new TextEncoder();
+
+export function safeEqual(a, b) {
+  const ba = enc.encode(String(a ?? ''));
+  const bb = enc.encode(String(b ?? ''));
+  if (ba.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+  return diff === 0;
+}
+
 export { prepareMerchantFees } from './merchant-fees.js';
 export { createMerchantDispatch } from './merchant-dispatch.js';

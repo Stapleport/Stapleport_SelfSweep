@@ -48,13 +48,27 @@ test('tick 口：锁回落轮 executed=false+reason=tick_locked（55s 默认锁�
   assert.equal(j.reason, 'tick_locked');
 });
 
-test('tick 口：错 token=401（含 env 未配 INTERNAL_TICK_TOKEN 的 fail-closed）', async () => {
+test('tick 口：错 token=401（含 env 未配 INTERNAL_TICK_TOKEN、空白与 <SET_ME> 的 fail-closed）', async () => {
   const wrong = await worker.fetch(req('/internal/tick', { token: 'wrong' }), { INTERNAL_TICK_TOKEN: TOKEN });
   assert.equal(wrong.status, 401);
   const unset = await worker.fetch(req('/internal/tick'), {});
   assert.equal(unset.status, 401);
   const none = await worker.fetch(req('/internal/tick', { token: null }), { INTERNAL_TICK_TOKEN: TOKEN });
   assert.equal(none.status, 401);
+  assert.equal((await worker.fetch(req('/internal/tick', { token: '' }), { INTERNAL_TICK_TOKEN: '' })).status, 401);
+  assert.equal((await worker.fetch(req('/internal/tick', { token: '   ' }), { INTERNAL_TICK_TOKEN: '   ' })).status, 401);
+  assert.equal((await worker.fetch(req('/internal/tick', { token: '<SET_ME>' }), { INTERNAL_TICK_TOKEN: '<SET_ME>' })).status, 401);
+});
+
+test('tick 口：模板 combined 与 executor 同等拒绝空、<SET_ME> 与错 token', async () => {
+  for (const modPath of ['../templates/combined/src/worker.js', '../templates/executor/src/worker.js']) {
+    const mod = await import(modPath);
+    mod.resetWorkerStateForTest();
+    assert.equal((await mod.default.fetch(req('/internal/tick', { token: '<SET_ME>' }), { INTERNAL_TICK_TOKEN: '<SET_ME>' })).status, 401);
+    assert.equal((await mod.default.fetch(req('/internal/tick', { token: '   ' }), { INTERNAL_TICK_TOKEN: '   ' })).status, 401);
+    assert.equal((await mod.default.fetch(req('/internal/tick', { token: 'wrong' }), { INTERNAL_TICK_TOKEN: TOKEN })).status, 401);
+    assert.equal((await mod.default.fetch(req('/internal/tick', { token: TOKEN }), { INTERNAL_TICK_TOKEN: TOKEN })).status, 200);
+  }
 });
 
 test('tick 口：未知路径与非 GET/POST 方法一律 404（token 对错不影响）', async () => {

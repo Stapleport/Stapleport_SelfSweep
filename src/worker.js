@@ -10,7 +10,7 @@ import { monitorChain } from './monitor.js';
 import { notify } from './notify.js';
 import { leanCollectEvents } from './lib/tx.js';
 import { rpc } from './lib/rpc.js';
-import { receiptStatus, createTickLock } from '@stapleport/worker-kit';
+import { receiptStatus, createTickLock, safeEqual } from '@stapleport/worker-kit';
 
 export { validateSweepConfig } from './validate.js';
 
@@ -62,7 +62,8 @@ export default {
     }
     if (url.pathname === '/internal/tick') {
       const expected = env.INTERNAL_TICK_TOKEN ?? '';
-      if (!expected || request.headers.get('x-internal-token') !== expected) {
+      const provided = request.headers.get('x-internal-token') ?? '';
+      if (typeof expected !== 'string' || !expected.trim() || expected.trim() === '<SET_ME>' || !safeEqual(provided, expected)) {
         return new Response('unauthorized', { status: 401 });
       }
       if (request.method === 'GET') return Response.json({ ok: true, last_run: lastRun });
@@ -78,7 +79,8 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
       if (request.method !== 'GET') return new Response('not found', { status: 404, headers: cors });
       const statusToken = env.STATUS_TOKEN ?? '';
-      if (!statusToken || request.headers.get('x-status-token') !== statusToken) {
+      const providedStatus = request.headers.get('x-status-token') ?? '';
+      if (typeof statusToken !== 'string' || !statusToken.trim() || statusToken.trim() === '<SET_ME>' || !safeEqual(providedStatus, statusToken)) {
         return new Response('not found', { status: 404, headers: cors });
       }
       return Response.json({ ok: true, last_run: lastRun }, { headers: cors });
